@@ -1,0 +1,185 @@
+import { CATEGORY_META } from '../data/recipes.js';
+import { $, escapeHtml, formatTime, servingsLabel } from './dom.js';
+import { icon } from './icons.js';
+
+const DIFFICULTY_LABELS = {
+  easy: 'просто',
+  medium: 'средне',
+};
+
+export function openRecipeDialog(analysis) {
+  const dialog = $('#recipeDialog');
+  const { recipe, missing } = analysis;
+
+  if (dialog.open) dialog.close();
+  $('#recipeDialogContent').innerHTML = dialogMarkup(analysis);
+  dialog.showModal();
+  document.body.classList.add('dialog-open');
+
+  window.requestAnimationFrame(() => {
+    dialog.querySelector('[data-close-dialog]')?.focus();
+  });
+}
+
+export function initRecipeDialog() {
+  const dialog = $('#recipeDialog');
+
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog || event.target.closest('[data-close-dialog]')) {
+      dialog.close();
+    }
+  });
+
+  dialog.addEventListener('close', () => {
+    document.body.classList.remove('dialog-open');
+  });
+}
+
+function dialogMarkup(analysis) {
+  const { recipe, missing, have, optional, equipment, requiredCount } = analysis;
+  const meta = CATEGORY_META[recipe.category] ?? { label: 'Блюдо', color: 'green' };
+  const statusById = new Map();
+
+  for (const item of have) {
+    statusById.set(item.id, { item, status: item.pantry ? 'pantry' : 'have' });
+  }
+  for (const item of missing) {
+    statusById.set(item.id, { item, status: 'missing' });
+  }
+  for (const item of optional) {
+    statusById.set(item.id, { item, status: 'optional' });
+  }
+
+  const ingredientRows = recipe.ingredients
+    .map((ingredient) => {
+      const entry = statusById.get(ingredient.id) ?? {
+        item: { ...ingredient, meta: { name: ingredient.id, emoji: '•' } },
+        status: 'missing',
+      };
+      return ingredientRow(entry.item, entry.status);
+    })
+    .join('');
+
+  const equipmentRows = equipment.groups.length
+    ? equipment.groups
+        .map(
+          (group) => `
+            <li class="equipment-item ${group.ok ? 'is-ok' : 'is-missing'}">
+              ${icon(group.ok ? 'check' : 'warning')}
+              <span>${escapeHtml(group.label)}</span>
+              <small>${group.ok ? 'доступно' : 'недоступно'}</small>
+            </li>`,
+        )
+        .join('')
+    : `<li class="equipment-item is-ok">${icon('check')}<span>Можно без приборов</span><small>доступно</small></li>`;
+
+  const waterRow = recipe.needsWater
+    ? `<li class="equipment-item ${analysis.waterOk ? 'is-ok' : 'is-missing'}">
+         ${icon(analysis.waterOk ? 'check' : 'warning')}
+         <span>Вода для готовки</span>
+         <small>${analysis.waterOk ? 'есть' : 'нет'}</small>
+       </li>`
+    : `<li class="equipment-item is-muted">${icon('droplet')}<span>Вода не понадобится</span><small>можно без воды</small></li>`;
+
+  const missingBanner = missing.length
+    ? `<div class="dialog-missing">
+         <span class="dialog-missing-label">${icon('warning')} Не хватает:</span>
+         <span class="missing-chips">
+           ${missing
+             .map(
+               (item) =>
+                 `<span class="missing-chip">${item.meta.emoji} ${escapeHtml(item.meta.name)}</span>`,
+             )
+             .join('')}
+         </span>
+       </div>`
+    : `<div class="dialog-ready">${icon('check')} Все обязательные продукты есть</div>`;
+
+  return `
+    <div class="dialog-hero cat-${meta.color}">
+      <button type="button" class="dialog-close" data-close-dialog aria-label="Закрыть рецепт">
+        ${icon('close')}
+      </button>
+      <span class="dialog-emoji" aria-hidden="true">${recipe.emoji}</span>
+      <span class="eyebrow">${meta.label}</span>
+      <h2 id="recipeDialogTitle">${escapeHtml(recipe.title)}</h2>
+      <p>${escapeHtml(recipe.description)}</p>
+      <div class="dialog-meta">
+        <span>${icon('clock')} ${formatTime(recipe.time)}</span>
+        <span>${icon('chef')} ${servingsLabel(recipe.servings)}</span>
+        <span>${icon('sparkles')} ${DIFFICULTY_LABELS[recipe.difficulty] ?? 'просто'}</span>
+      </div>
+    </div>
+
+    <div class="dialog-body">
+      <div class="dialog-column">
+        <section class="dialog-block">
+          <div class="dialog-block-head">
+            <h3>Ингредиенты</h3>
+            <span class="dialog-badge">${have.length} из ${requiredCount}</span>
+          </div>
+          ${missingBanner}
+          <ul class="ingredient-list">${ingredientRows}</ul>
+        </section>
+
+        <section class="dialog-block">
+          <h3>Что понадобится</h3>
+          <ul class="equipment-list">
+            ${equipmentRows}
+            ${waterRow}
+          </ul>
+        </section>
+      </div>
+
+      <div class="dialog-column">
+        <section class="dialog-block">
+          <h3>Как готовить</h3>
+          <ol class="cook-steps">
+            ${recipe.steps
+              .map(
+                (step, index) => `
+                  <li>
+                    <span class="cook-step-num">${index + 1}</span>
+                    <p>${escapeHtml(step)}</p>
+                  </li>`,
+              )
+              .join('')}
+          </ol>
+        </section>
+
+        ${
+          recipe.tips
+            ? `<div class="dialog-tip">${icon('info')}<p>${escapeHtml(recipe.tips)}</p></div>`
+            : ''
+        }
+      </div>
+    </div>
+
+    <footer class="dialog-footer">
+      <span class="dialog-footer-note">${icon('info')} Количество продуктов можно менять по вкусу.</span>
+      <button type="button" class="btn btn-primary" data-close-dialog>Готово</button>
+    </footer>`;
+}
+
+function ingredientRow(item, status) {
+  const meta = item.meta ?? { name: item.id, emoji: '•' };
+
+  const statusMap = {
+    have: { className: 'is-have', label: 'есть', iconName: 'check' },
+    pantry: { className: 'is-pantry', label: 'база', iconName: null },
+    missing: { className: 'is-missing', label: 'нет', iconName: null },
+    optional: { className: 'is-optional', label: 'по желанию', iconName: null },
+  };
+  const state = statusMap[status] ?? statusMap.missing;
+
+  return `
+    <li class="ingredient-item ${state.className}">
+      <span class="ingredient-emoji" aria-hidden="true">${meta.emoji ?? '•'}</span>
+      <span class="ingredient-name">${escapeHtml(meta.name)}</span>
+      <span class="ingredient-amount">${escapeHtml(item.amount ?? '')}</span>
+      <span class="ingredient-status">
+        ${state.iconName ? icon(state.iconName) : ''}
+        ${state.label}
+      </span>
+    </li>`;
+}
