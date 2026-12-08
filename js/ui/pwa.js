@@ -3,6 +3,7 @@ import { icon } from './icons.js';
 import { showToast } from './toast.js';
 
 const LAN_BANNER_KEY = 'what-to-eat:lan-banner-dismissed';
+const IOS_HINT_KEY = 'what-to-eat:ios-install-hint';
 
 let deferredInstallPrompt = null;
 
@@ -44,6 +45,7 @@ function pwaContext() {
 
   return {
     origin: window.location.origin,
+    appUrl: `${window.location.origin}${window.location.pathname}`,
     hostname: window.location.hostname,
     protocol,
     localhost,
@@ -91,6 +93,7 @@ export function initPwa() {
 
   initInstallDialog();
   renderLanBanner();
+  maybeShowIosInstallHint();
 
   // Удобно для диагностики в консоли браузера.
   window.whatToEatPwa = { context: pwaContext, openInstallDialog };
@@ -209,13 +212,14 @@ function installMarkup(context) {
 
   const contextTone = context.secure ? 'ok' : 'warn';
   const swTone = context.serviceWorkerControlled ? 'ok' : 'warn';
+  const appUrl = escapeHtml(context.appUrl);
 
   return `
     <div class="app-dialog-head">
       <div class="app-dialog-heading">
         <span class="eyebrow">Установка и телефон</span>
-        <h2 id="installDialogTitle">Открыть на ПК и телефоне</h2>
-        <p>На ПК через localhost доступна полноценная установка PWA. На телефоне по локальному IP — обычная вкладка и ярлык.</p>
+        <h2 id="installDialogTitle">Установить на телефон</h2>
+        <p>Приложение работает офлайн и открывается с иконки. Интернет нужен только для первой загрузки.</p>
       </div>
       <button type="button" class="dialog-close app-dialog-close" data-close-install aria-label="Закрыть">${icon('close')}</button>
     </div>
@@ -227,9 +231,15 @@ function installMarkup(context) {
           ${context.secure ? 'безопасный контекст' : 'небезопасный контекст'}
         </span>
         <span class="status-pill ${swTone}">
-          ${context.serviceWorkerControlled ? 'офлайн-кэш активен' : 'service worker не активен'}
+          ${context.serviceWorkerControlled ? 'офлайн включён' : 'офлайн не активен'}
         </span>
-        <span class="status-pill status-pill--muted">${escapeHtml(context.origin)}</span>
+      </div>
+
+      <div class="install-highlight">
+        <div>
+          <strong>Адрес приложения</strong>
+          <p><code>${appUrl}</code></p>
+        </div>
       </div>
 
       ${
@@ -237,7 +247,7 @@ function installMarkup(context) {
           ? `<div class="install-highlight">
               <div>
                 <strong>Браузер готов установить приложение</strong>
-                <p>Нажмите кнопку — приложение появится в меню «Пуск» или на рабочем столе.</p>
+                <p>Нажмите кнопку — иконка появится на главном экране.</p>
               </div>
               <button type="button" class="btn btn-primary" data-install-now>${icon('install')} Установить сейчас</button>
             </div>`
@@ -249,78 +259,51 @@ function installMarkup(context) {
           ? `<div class="install-warning">
               ${icon('warning')}
               <div>
-                <strong>Вы открыли приложение по локальному IP без HTTPS</strong>
-                <p>
-                  Браузер не считает такой адрес безопасным: service worker не регистрируется,
-                  офлайн-режим и автоматическая установка PWA недоступны. Сама страница и все
-                  функции работают. Ярлык можно добавить вручную.
-                </p>
+                <strong>Нужен HTTPS</strong>
+                <p>Установка PWA и офлайн-режим работают только по защищённому адресу. Откройте приложение по ссылке GitHub Pages, а не по локальному IP.</p>
               </div>
             </div>`
-          : `<div class="install-ok">
-              ${icon('check')}
-              <div>
-                <strong>Контекст безопасный</strong>
-                <p>${context.localhost ? 'localhost считается безопасным даже по HTTP — на этом ПК PWA работает полноценно.' : 'Открыто по HTTPS — service worker и установка доступны.'}</p>
-              </div>
-            </div>`
+          : ''
       }
 
       <div class="install-steps-grid">
         <section class="install-step-card">
           <span class="install-step-num">1</span>
-          <h3>На ПК</h3>
-          <p>Откройте <code>http://localhost:8080</code> в Chrome или Edge.</p>
-          <ul>
-            <li>Нажмите иконку установки в адресной строке.</li>
-            <li>Или меню браузера → «Установить приложение».</li>
-            <li>После установки запускайте с ярлыка — окно откроется без адресной строки.</li>
-          </ul>
+          <h3>Android</h3>
+          <ol>
+            <li>Откройте адрес в <strong>Chrome</strong>.</li>
+            <li>Нажмите «Установить приложение» или меню ⋮ → «Добавить на главный экран».</li>
+            <li>Подтвердите установку.</li>
+          </ol>
+          <p class="install-note">Иконка появится на рабочем столе. Приложение откроется без адресной строки.</p>
         </section>
 
         <section class="install-step-card">
           <span class="install-step-num">2</span>
-          <h3>${context.isIOS ? 'На iPhone / iPad' : context.isAndroid ? 'На Android' : 'На телефоне'}</h3>
-          ${
-            context.isIOS
-              ? `<ol>
-                  <li>Откройте адрес в <strong>Safari</strong>.</li>
-                  <li>Нажмите «Поделиться» (квадрат со стрелкой).</li>
-                  <li>Выберите «На экран „Домой“».</li>
-                </ol>`
-              : `<ol>
-                  <li>Откройте адрес в Chrome.</li>
-                  <li>Меню ⋮ → «Добавить на главный экран».</li>
-                  <li>При HTTPS появится «Установить приложение».</li>
-                </ol>`
-          }
-          <p class="install-note">Адрес для телефона печатает скрипт запуска: <code>http://&lt;IP компьютера&gt;:8080</code>.</p>
+          <h3>iPhone / iPad</h3>
+          <ol>
+            <li>Откройте адрес <strong>в Safari</strong>.</li>
+            <li>Нажмите «Поделиться» — квадрат со стрелкой.</li>
+            <li>Выберите «На экран „Домой“» и нажмите «Добавить».</li>
+          </ol>
+          <p class="install-note">Chrome на iPhone не устанавливает PWA — нужен именно Safari.</p>
         </section>
 
         <section class="install-step-card install-step-card--wide">
           <span class="install-step-num">3</span>
-          <h3>Если нужен полноценный PWA на телефоне</h3>
-          <p>
-            <strong>localhost на телефоне — это сам телефон</strong>, а не ваш ПК. Локальный IP
-            по HTTP не даёт установку PWA. Для офлайн-режима и установки нужен HTTPS — например,
-            временный туннель с ПК:
-          </p>
-          <pre><code>npx localtunnel --port 8080</code></pre>
-          <p>или</p>
-          <pre><code>cloudflared tunnel --url http://localhost:8080</code></pre>
-          <p>
-            Откройте полученную HTTPS-ссылку на телефоне. Альтернатива — выложить папку на любой
-            HTTPS-хостинг (GitHub Pages, Netlify, Cloudflare Pages).
-          </p>
+          <h3>Как это работает</h3>
+          <ul>
+            <li>Первый запуск должен быть онлайн: приложение сохранится в памяти устройства.</li>
+            <li>Дальше интернет не нужен — всё работает офлайн.</li>
+            <li>Обновления приходят автоматически при следующем запуске.</li>
+            <li>Данные хранятся только на вашем устройстве.</li>
+          </ul>
         </section>
       </div>
 
       <div class="install-tip">
         ${icon('info')}
-        <span>
-          В локальной сети оба устройства должны быть подключены к одному Wi-Fi, а на ПК
-          брандмауэр должен разрешать входящие подключения для Node.js или Python.
-        </span>
+        <span>Если приложение уже открыто с иконки, установка не нужна — вы пользуетесь им как обычным приложением.</span>
       </div>
     </div>`;
 }
@@ -347,6 +330,31 @@ function renderLanBanner() {
     text.textContent =
       'Открыто по локальной сети без HTTPS. Приложение работает, но офлайн-режим и установка PWA недоступны — ярлык можно добавить вручную.';
   }
+}
+
+function maybeShowIosInstallHint() {
+  if (!isIOS() || isStandalone()) return;
+
+  let dismissed = false;
+  try {
+    dismissed = localStorage.getItem(IOS_HINT_KEY) === '1';
+  } catch {
+    // хранилище недоступно — подсказку всё равно покажем
+  }
+  if (dismissed) return;
+
+  const hint = $('#iosInstallHint');
+  if (!hint) return;
+
+  hint.hidden = false;
+  $('#iosInstallHintClose')?.addEventListener('click', () => {
+    hint.hidden = true;
+    try {
+      localStorage.setItem(IOS_HINT_KEY, '1');
+    } catch {
+      // ignore
+    }
+  });
 }
 
 function dismissLanBanner() {

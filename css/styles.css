@@ -1982,6 +1982,50 @@ h2 {
   transform: translate(-50%, 0);
 }
 
+.ios-install-hint {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--green-line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-md);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.ios-install-hint[hidden] {
+  display: none;
+}
+
+.ios-install-hint-text {
+  flex: 1;
+}
+
+.ios-install-hint-close {
+  flex: none;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--green);
+  border-radius: 999px;
+  background: var(--green);
+  color: #fff;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.ios-install-hint-close:hover {
+  background: var(--green-dark);
+}
+
 .app-footer {
   padding: 24px 4px 0;
   color: var(--muted);
@@ -3213,6 +3257,11 @@ h2 {
   margin: 2px 0 0;
   color: var(--ink-2);
   font-size: 0.78rem;
+}
+
+.install-highlight code {
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
 }
 
 .install-highlight .btn {
