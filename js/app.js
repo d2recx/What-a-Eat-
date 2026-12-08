@@ -1,4 +1,4 @@
-import { getState, resetState, setState, subscribe } from './state.js';
+import { getState, resetSelection, setState, subscribe } from './state.js';
 import { matchRecipes } from './core/matcher.js';
 import {
   renderApplianceStep,
@@ -8,6 +8,8 @@ import {
 } from './ui/steps.js';
 import { renderResults } from './ui/results.js';
 import { initRecipeDialog, openRecipeDialog } from './ui/dialog.js';
+import { initManage } from './ui/manage.js';
+import { initPwa } from './ui/pwa.js';
 import { showToast } from './ui/toast.js';
 import { $, $$ } from './ui/dom.js';
 
@@ -20,7 +22,6 @@ const ui = {
 };
 
 let currentMatch = matchRecipes(getState());
-let deferredInstallPrompt = null;
 
 /* ---------- Рендер ---------- */
 
@@ -202,50 +203,9 @@ function initNavigation() {
     ui.productQuery = '';
     ui.productCategory = 'all';
     $('#productSearch').value = '';
-    resetState();
+    resetSelection();
     goTo('1');
-    showToast('Выбор сброшен');
-  });
-}
-
-function initInstallPrompt() {
-  const installButton = $('#installBtn');
-
-  window.addEventListener('beforeinstallprompt', (event) => {
-    event.preventDefault();
-    deferredInstallPrompt = event;
-    installButton.hidden = false;
-  });
-
-  installButton.addEventListener('click', async () => {
-    if (!deferredInstallPrompt) return;
-
-    deferredInstallPrompt.prompt();
-    const choice = await deferredInstallPrompt.userChoice;
-
-    if (choice.outcome === 'accepted') {
-      installButton.hidden = true;
-      showToast('Приложение установлено');
-    }
-
-    deferredInstallPrompt = null;
-  });
-
-  window.addEventListener('appinstalled', () => {
-    installButton.hidden = true;
-    deferredInstallPrompt = null;
-    showToast('Приложение установлено');
-  });
-}
-
-function registerServiceWorker() {
-  if (!('serviceWorker' in navigator)) return;
-  if (!/^https?:$/.test(window.location.protocol)) return;
-
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {
-      // Офлайн-режим просто не включится — остальное работает.
-    });
+    showToast('Выбор сброшен. Свои продукты и блюда сохранены');
   });
 }
 
@@ -255,13 +215,12 @@ function init() {
   initProductEvents();
   initNavigation();
   initRecipeDialog();
-  initInstallPrompt();
+  initManage();
+  initPwa();
 
   subscribe(renderAll);
   renderAll(getState());
   goTo('1', { scroll: false });
-
-  registerServiceWorker();
 }
 
 init();

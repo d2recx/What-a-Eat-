@@ -1,9 +1,19 @@
 import { RECIPES } from '../data/recipes.js';
-import { INGREDIENT_BY_ID } from '../data/ingredients.js';
+import { buildIngredientMap } from '../data/ingredients.js';
 import {
   getAvailableAppliances,
-  isWaterAvailable,
+  getWaterSource,
+  isGasAvailable,
 } from './constraints.js';
+
+function hasRequirement(recipe, key) {
+  if (key === 'water') return Boolean(recipe.needsWater || recipe.requires?.water);
+  if (key === 'gas') return Boolean(recipe.requiresGas || recipe.requires?.gas);
+  if (key === 'electricity') {
+    return Boolean(recipe.requiresElectricity || recipe.requires?.electricity);
+  }
+  return false;
+}
 
 /**
  * Проверка групп оборудования.
@@ -12,7 +22,7 @@ import {
 export function equipmentStatus(recipe, availableAppliances) {
   const groups = (recipe.equipment ?? []).map((group) => ({
     ...group,
-    ok: group.anyOf.some((id) => availableAppliances.has(id)),
+    ok: (group.anyOf ?? []).some((id) => availableAppliances.has(id)),
   }));
 
   return {
@@ -21,10 +31,10 @@ export function equipmentStatus(recipe, availableAppliances) {
   };
 }
 
-function toIngredientEntry(ingredient) {
+function toIngredientEntry(ingredient, ingredientById) {
   return {
     ...ingredient,
-    meta: INGREDIENT_BY_ID[ingredient.id] ?? {
+    meta: ingredientById[ingredient.id] ?? {
       id: ingredient.id,
       name: ingredient.id,
       emoji: '•',
@@ -34,25 +44,38 @@ function toIngredientEntry(ingredient) {
 }
 
 /**
- * Разбор одного рецепта: что есть, чего не хватает, хватает ли приборов и воды.
+ * Разбор одного рецепта: что есть, чего не хватает, хватает ли приборов,
+ * воды, газа и электричества.
  */
-export function analyzeRecipe(recipe, state, availableAppliances = getAvailableAppliances(state)) {
-  const selectedProducts = new Set(state.products);
+export function analyzeRecipe(
+  recipe,
+  state,
+  availableAppliances = getAvailableAppliances(state),
+  ingredientById = buildIngredientMap(state.customProducts ?? []),
+) {
+  const selectedProducts = new Set(state.products ?? []);
+  const waterSource = getWaterSource(state, ingredientById);
   const have = [];
   const missing = [];
   const optional = [];
 
-  for (const ingredient of recipe.ingredients) {
-    const entry = toIngredientEntry(ingredient);
+  for (const ingredient of recipe.ingredients ?? []) {
+    const entry = toIngredientEntry(ingredient, ingredientById);
+    const isPantry = Boolean(ingredient.pantry || entry.meta.pantry);
 
     if (ingredient.optional) {
       optional.push(entry);
-    } else if (ingredient.pantry || selectedProducts.has(ingredient.id)) {
+    } else if (isPantry || selectedProducts.has(ingredient.id)) {
       have.push(entry);
     } else {
       missing.push(entry);
     }
   }
+
+  const needsWater = hasRequirement(recipe, 'water');
+  const waterOk = !needsWater || waterSource !== 'none';
+  const gasOk = isGasAvailable(state.utilities);
+  const electricityOk = Boolean(state.utilities.electricity);
 
   return {
     recipe,
@@ -60,7 +83,23 @@ export function analyzeRecipe(recipe, state, availableAppliances = getAvailableA
     missing,
     optional,
     equipment: equipmentStatus(recipe, availableAppliances),
-    waterOk: !recipe.needsWater || isWaterAvailable(state.utilities),
+    waterOk,
+    waterSource,
+    conditions: {
+      water: {
+        required: needsWater,
+        ok: waterOk,
+        source: waterSource,
+      },
+      gas: {
+        required: hasRequirement(recipe, 'gas'),
+        ok: gasOk,
+      },
+      electricity: {
+        required: hasRequirement(recipe, 'electricity'),
+        ok: electricityOk,
+      },
+    },
     requiredCount: have.length + missing.length,
   };
 }
@@ -70,15 +109,40 @@ export function analyzeRecipe(recipe, state, availableAppliances = getAvailableA
  * ready — всё есть; almost — не хватает 1–2 обязательных продуктов.
  * Остальные рецепты не показываем, но считаем причины.
  */
-export function matchRecipes(state, recipes = RECIPES) {
+export function matchRecipes(state, options = {}) {
+  const ingredientById =
+    options.ingredientById ?? buildIngredientMap(state.customProducts ?? []);
+  const recipes =
+    options.recipes ?? [...RECIPES, ...(state.customRecipes ?? [])];
   const availableAppliances = getAvailableAppliances(state);
+  const waterSource = getWaterSource(state, ingredientById);
+  const waterAvailable = waterSource !== 'none';
+  const gasAvailable = isGasAvailable(state.utilities);
+  const electricityAvailable = Boolean(state.utilities.electricity);
+
   const ready = [];
   const almost = [];
-  const hidden = { water: 0, equipment: 0, ingredients: 0 };
+  const hidden = {
+    water: 0,
+    gas: 0,
+    electricity: 0,
+    equipment: 0,
+    ingredients: 0,
+  };
 
   for (const recipe of recipes) {
-    if (recipe.needsWater && !isWaterAvailable(state.utilities)) {
+    if (hasRequirement(recipe, 'water') && !waterAvailable) {
       hidden.water += 1;
+      continue;
+    }
+
+    if (hasRequirement(recipe, 'gas') && !gasAvailable) {
+      hidden.gas += 1;
+      continue;
+    }
+
+    if (hasRequirement(recipe, 'electricity') && !electricityAvailable) {
+      hidden.electricity += 1;
       continue;
     }
 
@@ -88,7 +152,12 @@ export function matchRecipes(state, recipes = RECIPES) {
       continue;
     }
 
-    const analysis = analyzeRecipe(recipe, state, availableAppliances);
+    const analysis = analyzeRecipe(
+      recipe,
+      state,
+      availableAppliances,
+      ingredientById,
+    );
 
     if (analysis.missing.length === 0) {
       ready.push(analysis);
@@ -115,8 +184,14 @@ export function matchRecipes(state, recipes = RECIPES) {
     ready,
     almost,
     hidden,
-    hiddenTotal: hidden.water + hidden.equipment + hidden.ingredients,
+    hiddenTotal:
+      hidden.water +
+      hidden.gas +
+      hidden.electricity +
+      hidden.equipment +
+      hidden.ingredients,
     availableAppliances,
+    waterSource,
     total: ready.length + almost.length,
   };
 }

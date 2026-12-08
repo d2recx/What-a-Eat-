@@ -1,4 +1,4 @@
-const CACHE_NAME = 'what-to-eat-v2';
+const CACHE_NAME = 'what-to-eat-v3';
 
 const APP_SHELL = [
   './',
@@ -7,7 +7,9 @@ const APP_SHELL = [
   './css/styles.css',
   './js/app.js',
   './js/state.js',
+  './js/core/backup.js',
   './js/core/constraints.js',
+  './js/core/ids.js',
   './js/core/matcher.js',
   './js/core/search.js',
   './js/core/storage.js',
@@ -17,6 +19,8 @@ const APP_SHELL = [
   './js/ui/dialog.js',
   './js/ui/dom.js',
   './js/ui/icons.js',
+  './js/ui/manage.js',
+  './js/ui/pwa.js',
   './js/ui/results.js',
   './js/ui/steps.js',
   './js/ui/toast.js',
@@ -31,7 +35,11 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL))
+      // Кэшируем по одному файлу: отсутствие любой картинки или модуля
+      // не должно отменять установку service worker целиком.
+      .then((cache) =>
+        Promise.allSettled(APP_SHELL.map((path) => cache.add(path))),
+      )
       .then(() => self.skipWaiting()),
   );
 });

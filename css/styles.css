@@ -1024,7 +1024,7 @@ h2 {
 
 .product-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: 8px;
 }
 
@@ -2215,9 +2215,18 @@ h2 {
   }
 
   .product-chip {
-    min-height: 48px;
+    min-height: 58px;
     padding: 7px 9px;
     font-size: 0.8rem;
+  }
+
+  .product-name {
+    display: -webkit-box;
+    overflow: hidden;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.25;
   }
 
   .product-emoji {
@@ -2303,5 +2312,1303 @@ h2 {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* =========================================================
+   Локальная сеть и PWA
+   ========================================================= */
+
+.lan-banner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 13px 46px 13px 14px;
+  border: 1px solid var(--amber-line);
+  border-radius: 16px;
+  background: var(--amber-soft);
+  color: #6f470d;
+  animation: panel-in 0.3s ease both;
+}
+
+.lan-banner-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.lan-banner-icon .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.lan-banner-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.lan-banner-copy strong {
+  display: block;
+  font-size: 0.86rem;
+}
+
+.lan-banner-copy p {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.lan-banner-close {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+}
+
+.lan-banner-close:hover {
+  background: rgba(255, 255, 255, 0.55);
+  opacity: 1;
+}
+
+.lan-banner-close .icon {
+  width: 15px;
+  height: 15px;
+}
+
+/* ---------- Действия с каталогом и бейджи продуктов ---------- */
+
+.catalog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.catalog-actions .btn {
+  flex: 0 1 auto;
+}
+
+.category-chip--stock {
+  border-style: dashed;
+}
+
+.category-chip--stock.is-active {
+  background: var(--amber);
+  border-color: var(--amber);
+}
+
+.product-flags {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+
+.product-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 6px;
+  font-size: 0.62rem;
+}
+
+.product-badge .icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2;
+}
+
+.product-badge--stock {
+  color: #7a4c0b;
+  background: var(--amber-soft);
+}
+
+.product-badge--water {
+  color: #34628f;
+  background: var(--blue-soft);
+}
+
+.product-badge--custom {
+  color: var(--green-dark);
+  background: var(--green-soft);
+}
+
+.product-chip.is-custom {
+  border-style: dashed;
+}
+
+.recipe-card.is-custom {
+  border-color: var(--green-line);
+}
+
+.recipe-card.is-custom .recipe-category {
+  color: var(--green);
+}
+
+/* =========================================================
+   Прикладные диалоги и формы
+   ========================================================= */
+
+.app-dialog {
+  width: min(880px, calc(100vw - 32px));
+  max-width: none;
+  max-height: min(90vh, 960px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 26px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+}
+
+.app-dialog--install {
+  width: min(940px, calc(100vw - 32px));
+}
+
+.app-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  animation: dialog-in 0.24s ease both;
+}
+
+.app-dialog::backdrop {
+  background: rgba(24, 35, 31, 0.55);
+  backdrop-filter: blur(4px);
+}
+
+.app-dialog-inner {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.app-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 26px clamp(20px, 4vw, 34px) 20px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(135deg, var(--green-soft), #fbfdfc);
+}
+
+.app-dialog-heading {
+  min-width: 0;
+}
+
+.app-dialog-heading h2 {
+  margin: 0 0 6px;
+  font-size: clamp(1.4rem, 3vw, 1.85rem);
+}
+
+.app-dialog-heading p {
+  max-width: 68ch;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.app-dialog-close {
+  position: static;
+  flex: none;
+  width: 38px;
+  height: 38px;
+}
+
+.app-dialog-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px clamp(20px, 4vw, 34px) 0;
+}
+
+.app-dialog-body {
+  padding: 22px clamp(20px, 4vw, 34px) 28px;
+}
+
+.app-dialog-body > :first-child {
+  margin-top: 0;
+}
+
+.app-dialog-body > :last-child {
+  margin-bottom: 0;
+}
+
+/* ---------- Поля и формы ---------- */
+
+.app-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.field {
+  grid-column: span 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field--wide {
+  grid-column: span 4;
+}
+
+.field--emoji {
+  grid-column: span 2;
+}
+
+.field--short {
+  grid-column: span 2;
+}
+
+.field > span {
+  color: var(--ink-2);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.field input,
+.field select,
+.field textarea,
+.app-form input:not([type="checkbox"]):not([type="file"]),
+.app-form select,
+.app-form textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 11px;
+  outline: none;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 0.9rem;
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.field textarea,
+.app-form textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.field input:focus,
+.field select:focus,
+.field textarea:focus,
+.app-form input:not([type="checkbox"]):not([type="file"]):focus,
+.app-form select:focus,
+.app-form textarea:focus {
+  border-color: var(--green);
+  background: #fff;
+  box-shadow: var(--focus);
+}
+
+.field small,
+.form-hint {
+  color: var(--muted);
+  font-size: 0.73rem;
+  line-height: 1.5;
+}
+
+.form-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+}
+
+.form-hint .icon {
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  flex: none;
+}
+
+.form-checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.form-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.form-check input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.form-check .check-box {
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+  border-radius: 7px;
+}
+
+.form-check input:checked + .check-box {
+  color: #fff;
+  background: var(--green);
+  border-color: var(--green);
+}
+
+.form-check input:focus-visible + .check-box {
+  box-shadow: var(--focus);
+}
+
+.form-check strong {
+  display: block;
+  font-size: 0.84rem;
+}
+
+.form-check small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.form-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 18px;
+  border-top: 1px dashed var(--line);
+}
+
+.form-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.form-section h3 {
+  margin: 0;
+  font-size: 0.98rem;
+}
+
+.form-section .form-hint {
+  margin-top: -4px;
+}
+
+.form-error {
+  margin: 0;
+  padding: 10px 13px;
+  border: 1px solid var(--red-line);
+  border-radius: 11px;
+  background: var(--red-soft);
+  color: var(--red);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.app-form-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.app-form-spacer {
+  flex: 1;
+}
+
+.btn-danger {
+  color: var(--red);
+  background: var(--red-soft);
+  border-color: var(--red-line);
+}
+
+.btn-danger:hover {
+  color: #fff;
+  background: var(--red);
+  border-color: var(--red);
+}
+
+/* ---------- Строки конструктора блюда ---------- */
+
+.recipe-ingredient-rows,
+.recipe-step-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recipe-ingredient-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(90px, 0.7fr) auto 38px;
+  align-items: center;
+  gap: 7px;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-2);
+}
+
+.recipe-ingredient-row select,
+.recipe-ingredient-row input,
+.recipe-step-row textarea {
+  min-height: 40px;
+  background: #fff;
+}
+
+.recipe-step-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 38px;
+  align-items: start;
+  gap: 7px;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-2);
+}
+
+.mini-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-2);
+  font-size: 0.72rem;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mini-check input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--green);
+}
+
+.row-remove {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--muted);
+}
+
+.row-remove:hover {
+  color: var(--red);
+  background: var(--red-soft);
+  border-color: var(--red-line);
+}
+
+.row-remove .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.check-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.check-grid--conditions {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.check-tile {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.check-tile:has(input:checked) {
+  background: var(--green-soft);
+  border-color: var(--green-line);
+}
+
+.check-tile input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.check-tile-box {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  margin-top: 1px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 7px;
+  background: #fff;
+  color: transparent;
+}
+
+.check-tile-box .icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.6;
+}
+
+.check-tile input:checked + .check-tile-box {
+  color: #fff;
+  background: var(--green);
+  border-color: var(--green);
+}
+
+.check-tile input:focus-visible + .check-tile-box {
+  box-shadow: var(--focus);
+}
+
+.check-tile-copy {
+  min-width: 0;
+}
+
+.check-tile-copy strong {
+  display: block;
+  font-size: 0.8rem;
+  line-height: 1.25;
+}
+
+.check-tile-copy small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.68rem;
+}
+
+/* ---------- Списки «Мои продукты» и «Мои блюда» ---------- */
+
+.manage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.manage-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--surface-2);
+}
+
+.manage-emoji {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 12px;
+  background: var(--sun-soft);
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+.manage-emoji.cat-green {
+  background: var(--green-soft);
+}
+
+.manage-emoji.cat-plum {
+  background: var(--plum-soft);
+}
+
+.manage-emoji.cat-peach {
+  background: var(--peach-soft);
+}
+
+.manage-emoji.cat-rose {
+  background: var(--rose-soft);
+}
+
+.manage-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.manage-copy strong {
+  display: block;
+  font-size: 0.9rem;
+  line-height: 1.3;
+}
+
+.manage-copy small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.manage-conditions {
+  color: var(--ink-2) !important;
+}
+
+.manage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: none;
+}
+
+.manage-actions .btn {
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 0.76rem;
+}
+
+.empty-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 30px 20px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: 18px;
+  background: var(--surface-2);
+  text-align: center;
+}
+
+.empty-panel .empty-emoji {
+  margin-bottom: 6px;
+}
+
+.empty-panel h3 {
+  margin: 0 0 4px;
+  font-size: 1.02rem;
+}
+
+.empty-panel p {
+  max-width: 46ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+/* ---------- Экспорт, импорт, опасная зона ---------- */
+
+.data-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.data-stat {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.data-stat strong {
+  display: block;
+  font-family: var(--display);
+  font-size: 1.5rem;
+  line-height: 1.1;
+}
+
+.data-stat span {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.71rem;
+  line-height: 1.35;
+}
+
+.data-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.data-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+
+.data-card h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 0.94rem;
+}
+
+.data-card h3 .icon {
+  width: 18px;
+  height: 18px;
+  color: var(--green);
+}
+
+.data-card p {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.file-button {
+  cursor: pointer;
+}
+
+.danger-zone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--red-line);
+  border-radius: 15px;
+  background: var(--red-soft);
+}
+
+.danger-zone strong {
+  display: block;
+  color: var(--red);
+  font-size: 0.86rem;
+}
+
+.danger-zone small {
+  display: block;
+  margin-top: 2px;
+  color: #8f5148;
+  font-size: 0.73rem;
+  line-height: 1.4;
+}
+
+/* =========================================================
+   Установка PWA и инструкция для телефона
+   ========================================================= */
+
+.install-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.69rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.status-pill .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.status-pill--ok {
+  color: var(--green-dark);
+  background: var(--green-soft);
+  border-color: var(--green-line);
+}
+
+.status-pill--warn {
+  color: #7a4c0b;
+  background: var(--amber-soft);
+  border-color: var(--amber-line);
+}
+
+.status-pill--muted {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.install-highlight,
+.install-warning,
+.install-ok,
+.install-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 13px 15px;
+  border-radius: 14px;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.install-highlight {
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  border: 1px solid var(--green-line);
+  background: var(--green-soft);
+  color: var(--green-dark);
+}
+
+.install-highlight p {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+  font-size: 0.78rem;
+}
+
+.install-highlight .btn {
+  flex: none;
+}
+
+.install-warning {
+  border: 1px solid var(--amber-line);
+  background: var(--amber-soft);
+  color: #6f470d;
+}
+
+.install-ok {
+  border: 1px solid var(--green-line);
+  background: var(--green-soft);
+  color: var(--green-dark);
+}
+
+.install-warning > .icon,
+.install-ok > .icon,
+.install-tip > .icon {
+  width: 19px;
+  height: 19px;
+  margin-top: 1px;
+  flex: none;
+}
+
+.install-warning strong,
+.install-ok strong {
+  display: block;
+  font-size: 0.85rem;
+}
+
+.install-warning p,
+.install-ok p {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+  font-size: 0.78rem;
+}
+
+.install-steps-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.install-step-card {
+  position: relative;
+  padding: 16px 16px 16px 52px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+
+.install-step-card--wide {
+  grid-column: 1 / -1;
+}
+
+.install-step-num {
+  position: absolute;
+  top: 15px;
+  left: 15px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--green);
+  color: #fff;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.install-step-card h3 {
+  margin: 0 0 6px;
+  font-size: 0.94rem;
+}
+
+.install-step-card p {
+  margin: 0 0 8px;
+  color: var(--ink-2);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.install-step-card ul,
+.install-step-card ol {
+  margin: 0;
+  padding-left: 19px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.install-step-card li + li {
+  margin-top: 4px;
+}
+
+.install-step-card code {
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--ink-2);
+  font-size: 0.76rem;
+}
+
+.install-step-card pre {
+  margin: 6px 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+}
+
+.install-step-card pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 0.8rem;
+  white-space: pre;
+}
+
+.install-note {
+  color: var(--muted) !important;
+  font-size: 0.74rem !important;
+}
+
+.install-tip {
+  margin: 14px 0 0;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.install-tip .icon {
+  color: var(--orange);
+}
+
+/* ---------- Подвал ---------- */
+
+.app-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--green);
+  font-size: 0.76rem;
+  font-weight: 800;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.link-btn:hover {
+  background: var(--green-soft);
+}
+
+.link-btn .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.dialog-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* =========================================================
+   Адаптивность новых блоков
+   ========================================================= */
+
+@media (max-width: 760px) {
+  .lan-banner {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .lan-banner-copy {
+    flex: 1 1 220px;
+  }
+
+  .lan-banner .btn {
+    margin-left: 50px;
+  }
+
+  .app-dialog,
+  .app-dialog--install {
+    width: 100%;
+    max-width: none;
+    max-height: 94vh;
+    margin: 0;
+    border-radius: 24px 24px 0 0;
+  }
+
+  .app-dialog[open] {
+    margin-top: auto;
+    margin-bottom: 0;
+  }
+
+  .app-dialog-head {
+    padding: 22px 18px 16px;
+  }
+
+  .app-dialog-body {
+    padding: 18px 18px 22px;
+  }
+
+  .app-dialog-toolbar {
+    padding: 12px 18px 0;
+  }
+
+  .form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .field,
+  .field--short,
+  .field--emoji {
+    grid-column: span 1;
+  }
+
+  .field--wide {
+    grid-column: 1 / -1;
+  }
+
+  .form-checks,
+  .check-grid,
+  .check-grid--conditions {
+    grid-template-columns: 1fr;
+  }
+
+  .recipe-ingredient-row {
+    grid-template-columns: minmax(0, 1fr) 88px 36px;
+    align-items: start;
+  }
+
+  .recipe-ingredient-row > select {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .recipe-ingredient-row > input {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .recipe-ingredient-row > .mini-check {
+    grid-column: 1 / 3;
+    grid-row: 2;
+    padding-left: 2px;
+  }
+
+  .recipe-ingredient-row > .row-remove {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .app-form-actions {
+    position: sticky;
+    bottom: -22px;
+    z-index: 2;
+    margin: 0 -18px -22px;
+    padding: 14px 18px calc(14px + env(safe-area-inset-bottom));
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+  }
+
+  .app-form-actions .btn {
+    flex: 1;
+  }
+
+  .app-form-actions .btn-danger {
+    flex: 0 0 auto;
+  }
+
+  .app-form-spacer {
+    display: none;
+  }
+
+  .manage-item {
+    flex-wrap: wrap;
+  }
+
+  .manage-actions {
+    width: 100%;
+    justify-content: flex-start;
+    padding-left: 54px;
+  }
+
+  .data-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .data-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .danger-zone {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .install-steps-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .install-step-card--wide {
+    grid-column: auto;
+  }
+
+  .install-highlight {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .install-highlight .btn {
+    width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .catalog-actions .btn {
+    flex: 1 1 calc(50% - 4px);
+  }
+
+  .lan-banner {
+    padding-left: 12px;
+  }
+
+  .lan-banner-icon {
+    width: 34px;
+    height: 34px;
+  }
+
+  .lan-banner .btn {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .product-flags .product-badge--custom {
+    display: none;
+  }
+
+  .manage-actions {
+    padding-left: 0;
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .field,
+  .field--short,
+  .field--emoji,
+  .field--wide {
+    grid-column: 1 / -1;
+  }
+
+  .app-dialog-head {
+    padding-right: 14px;
+  }
+
+  .app-dialog-heading h2 {
+    font-size: 1.35rem;
+  }
+
+  .app-dialog-heading p {
+    font-size: 0.8rem;
+  }
+
+  .app-dialog-close {
+    width: 34px;
+    height: 34px;
+  }
+
+  .install-step-card {
+    padding: 14px 14px 14px 46px;
+  }
+
+  .install-step-num {
+    top: 14px;
+    left: 13px;
+    width: 24px;
+    height: 24px;
   }
 }

@@ -41,10 +41,12 @@ function conditionChips(state, match) {
   const { utilities } = state;
   const items = [];
 
-  if (utilities.water) {
+  if (match.waterSource === 'tap') {
     items.push({ tone: 'ok', icon: 'droplet', text: 'Вода есть' });
-  } else if (utilities.waterStock) {
+  } else if (match.waterSource === 'stock') {
     items.push({ tone: 'warn', icon: 'droplet', text: 'Вода из запаса' });
+  } else if (match.waterSource === 'product') {
+    items.push({ tone: 'warn', icon: 'droplet', text: 'Вода из продуктов' });
   } else {
     items.push({ tone: 'danger', icon: 'droplet', text: 'Без воды' });
   }
@@ -104,6 +106,7 @@ function readySection(items) {
               <div class="result-empty-actions">
                 <button type="button" class="btn btn-primary btn-sm" data-go="3">Добавить продукты</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-go="1">Изменить условия</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-open-recipe-editor>Создать своё блюдо</button>
               </div>
             </div>`
       }
@@ -140,6 +143,7 @@ function recipeCard(analysis, variant) {
   const equipmentText = recipe.equipment.length
     ? recipe.equipment.map((group) => group.label).join(' · ')
     : 'Без приборов';
+  const isCustom = Boolean(recipe.custom);
 
   const status =
     variant === 'ready'
@@ -151,19 +155,19 @@ function recipeCard(analysis, variant) {
             ${missing
               .map(
                 (item) =>
-                  `<span class="missing-chip">${item.meta.emoji} ${escapeHtml(item.meta.name)}</span>`,
+                  `<span class="missing-chip">${escapeHtml(item.meta.emoji)} ${escapeHtml(item.meta.name)}</span>`,
               )
               .join('')}
           </span>
         </span>`;
 
   return `
-    <button type="button" class="recipe-card" data-recipe="${recipe.id}" aria-label="Открыть рецепт: ${escapeHtml(recipe.title)}">
+    <button type="button" class="recipe-card ${isCustom ? 'is-custom' : ''}" data-recipe="${recipe.id}" aria-label="Открыть рецепт: ${escapeHtml(recipe.title)}">
       <span class="recipe-card-head">
-        <span class="recipe-emoji cat-${meta.color}" aria-hidden="true">${recipe.emoji}</span>
+        <span class="recipe-emoji cat-${meta.color}" aria-hidden="true">${escapeHtml(recipe.emoji)}</span>
         <span class="recipe-time">${icon('clock')} ${formatTime(recipe.time)}</span>
       </span>
-      <span class="recipe-category">${meta.label}</span>
+      <span class="recipe-category">${meta.label}${isCustom ? ' · своё блюдо' : ''}</span>
       <span class="recipe-title">${escapeHtml(recipe.title)}</span>
       <span class="recipe-description">${escapeHtml(recipe.description)}</span>
       <span class="recipe-meta">
@@ -185,6 +189,12 @@ function hiddenNote(match) {
   }
   if (match.hidden.water) {
     reasons.push(`${match.hidden.water} — нужна вода`);
+  }
+  if (match.hidden.gas) {
+    reasons.push(`${match.hidden.gas} — нужен газ`);
+  }
+  if (match.hidden.electricity) {
+    reasons.push(`${match.hidden.electricity} — нужно электричество`);
   }
   if (match.hidden.ingredients) {
     reasons.push(`${match.hidden.ingredients} — не хватает 3+ продуктов`);

@@ -108,6 +108,37 @@
       <path d="M7 21h10M6 17h12v-2.5a5 5 0 0 0 1-9.8 4.5 4.5 0 0 0-8.2-1.2A4.5 4.5 0 0 0 5 13.7V17Z"/>
       <path d="M9 17v-4M15 17v-4"/>
     </symbol>
+    <symbol id="i-book" viewBox="0 0 24 24">
+      <path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v18H6.5A2.5 2.5 0 0 0 4 22V4.5Z"/>
+      <path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20M8 6h8M8 10h6"/>
+    </symbol>
+    <symbol id="i-download" viewBox="0 0 24 24">
+      <path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>
+    </symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24">
+      <path d="M12 16V4M7 9l5-5 5 5M5 21h14"/>
+    </symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24">
+      <path d="M12 5v14M5 12h14"/>
+    </symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24">
+      <path d="m4 20 4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20Z"/>
+      <path d="m13.5 7.5 3 3"/>
+    </symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24">
+      <path d="M4 7h16M9 7V4h6v3M7 7l1 14h8l1-14M10 11v6M14 11v6"/>
+    </symbol>
+    <symbol id="i-box" viewBox="0 0 24 24">
+      <path d="m3 8 9-5 9 5-9 5-9-5Z"/>
+      <path d="M3 8v8l9 5 9-5V8M12 13v8"/>
+    </symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24">
+      <rect x="7" y="2" width="10" height="20" rx="2.5"/>
+      <path d="M11 18h2"/>
+    </symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24">
+      <path d="M2.5 8.5a15 15 0 0 1 19 0M5.5 12a10.5 10.5 0 0 1 13 0M8.5 15.5a6 6 0 0 1 7 0M12 19h.01"/>
+    </symbol>
   </svg>
 
   <div class="app-shell">
@@ -126,12 +157,34 @@
           <svg class="icon"><use href="#i-install"></use></svg>
           <span>Установить</span>
         </button>
+        <button type="button" class="icon-btn" id="myRecipesBtn" aria-label="Мои блюда">
+          <svg class="icon"><use href="#i-book"></use></svg>
+          <span>Мои блюда</span>
+        </button>
+        <button type="button" class="icon-btn" id="dataBtn" aria-label="Экспорт и импорт данных">
+          <svg class="icon"><use href="#i-download"></use></svg>
+          <span>Данные</span>
+        </button>
         <button type="button" class="icon-btn" id="resetBtn" aria-label="Сбросить выбор">
           <svg class="icon"><use href="#i-reset"></use></svg>
           <span>Сбросить</span>
         </button>
       </div>
     </header>
+
+    <div class="lan-banner" id="lanBanner" role="status" hidden>
+      <span class="lan-banner-icon" aria-hidden="true">
+        <svg class="icon"><use href="#i-wifi"></use></svg>
+      </span>
+      <div class="lan-banner-copy">
+        <strong>Локальная сеть без HTTPS</strong>
+        <p id="lanBannerText">Приложение работает, но офлайн-режим и установка PWA недоступны.</p>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" id="lanBannerHelpBtn">Как открыть</button>
+      <button type="button" class="lan-banner-close" id="lanBannerClose" aria-label="Скрыть сообщение">
+        <svg class="icon"><use href="#i-close"></use></svg>
+      </button>
+    </div>
 
     <nav class="stepper" aria-label="Шаги подбора">
       <button type="button" class="step-tab" data-go="1" aria-current="step">
@@ -268,6 +321,21 @@
           </div>
         </div>
 
+        <div class="catalog-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="addProductBtn">
+            <svg class="icon"><use href="#i-plus"></use></svg>
+            Свой продукт
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="manageProductsBtn">
+            <svg class="icon"><use href="#i-edit"></use></svg>
+            Мои продукты
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" data-open-recipe-editor>
+            <svg class="icon"><use href="#i-chef"></use></svg>
+            Своё блюдо
+          </button>
+        </div>
+
         <div class="category-scroll" id="categoryTabs" role="tablist" aria-label="Категории продуктов"></div>
 
         <div class="product-grid" id="productGrid"></div>
@@ -278,7 +346,7 @@
 
         <p class="pantry-note">
           <svg class="icon"><use href="#i-info"></use></svg>
-          Соль, масло, сахар и специи считаем базовыми — их можно не отмечать.
+          <span>Соль, масло, сахар и специи считаем базовыми — их можно не отмечать. Значок 📦 — запас, 💧 — продукт может заменить воду.</span>
         </p>
 
         <div class="panel-actions panel-actions--split step-cta">
@@ -309,6 +377,10 @@
               <svg class="icon"><use href="#i-basket"></use></svg>
               Продукты
             </button>
+            <button type="button" class="btn btn-ghost btn-sm" data-open-recipe-editor>
+              <svg class="icon"><use href="#i-plus"></use></svg>
+              Своё блюдо
+            </button>
           </div>
         </div>
         <div class="condition-chips" id="conditionChips"></div>
@@ -317,12 +389,24 @@
     </main>
 
     <footer class="app-footer">
-      <p>Данные хранятся только в вашем браузере. Приложение работает офлайн.</p>
+      <p>Данные хранятся только в вашем браузере. Сервер не получает ваши продукты и блюда.</p>
+      <button type="button" class="link-btn" id="phoneHelpBtn">
+        <svg class="icon"><use href="#i-phone"></use></svg>
+        Как открыть на телефоне и установить
+      </button>
     </footer>
   </div>
 
   <dialog class="recipe-dialog" id="recipeDialog" aria-labelledby="recipeDialogTitle">
     <div class="recipe-dialog-inner" id="recipeDialogContent"></div>
+  </dialog>
+
+  <dialog class="app-dialog" id="appDialog" aria-labelledby="appDialogTitle">
+    <div class="app-dialog-inner" id="appDialogContent"></div>
+  </dialog>
+
+  <dialog class="app-dialog app-dialog--install" id="installDialog" aria-labelledby="installDialogTitle">
+    <div class="app-dialog-inner" id="installDialogContent"></div>
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

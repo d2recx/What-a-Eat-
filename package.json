@@ -1,11 +1,13 @@
 {
   "name": "what-to-eat",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "PWA «Что поесть?» — подбор блюд из имеющихся продуктов с учётом коммуникаций и приборов.",
   "scripts": {
     "check": "node scripts/check-data.mjs",
-    "start": "python -m http.server 8080"
+    "start": "node scripts/serve.mjs",
+    "start:no-open": "node scripts/serve.mjs --no-open",
+    "start:python": "python scripts/serve.py"
   }
 }

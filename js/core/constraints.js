@@ -1,4 +1,5 @@
 import { APPLIANCE_BY_ID } from '../data/appliances.js';
+import { buildIngredientMap } from '../data/ingredients.js';
 
 export const DEFAULT_UTILITIES = {
   water: true,
@@ -8,12 +9,30 @@ export const DEFAULT_UTILITIES = {
   electricity: true,
 };
 
-export function isWaterAvailable(utilities) {
-  return Boolean(utilities.water || utilities.waterStock);
-}
-
 export function isGasAvailable(utilities) {
   return Boolean(utilities.gas && utilities.ignition);
+}
+
+/**
+ * Откуда берётся вода для готовки.
+ * tap — водопровод, stock — галочка «есть запас воды»,
+ * product — выбранный продукт с waterSource (бутилированная вода).
+ */
+export function getWaterSource(state, ingredientById = null) {
+  const utilities = state.utilities ?? state;
+  if (utilities.water) return 'tap';
+  if (utilities.waterStock) return 'stock';
+
+  const map = ingredientById ?? buildIngredientMap(state.customProducts ?? []);
+  const hasWaterProduct = (state.products ?? []).some(
+    (id) => map[id]?.waterSource,
+  );
+
+  return hasWaterProduct ? 'product' : 'none';
+}
+
+export function isWaterAvailable(state, ingredientById = null) {
+  return getWaterSource(state, ingredientById) !== 'none';
 }
 
 /**
@@ -43,7 +62,7 @@ export function applianceAvailability(applianceId, utilities) {
 /** Множество выбранных пользователем и реально работающих приборов. */
 export function getAvailableAppliances(state) {
   return new Set(
-    state.appliances.filter(
+    (state.appliances ?? []).filter(
       (id) => applianceAvailability(id, state.utilities).available,
     ),
   );
@@ -51,7 +70,7 @@ export function getAvailableAppliances(state) {
 
 /** Выбранные, но недоступные приборы — для предупреждения в интерфейсе. */
 export function getUnavailableSelected(state) {
-  return state.appliances
+  return (state.appliances ?? [])
     .map((id) => ({
       id,
       appliance: APPLIANCE_BY_ID[id],
@@ -61,14 +80,17 @@ export function getUnavailableSelected(state) {
 }
 
 /** Короткие тезисы о текущих ограничениях для шапки результатов. */
-export function getConstraintNotes(state) {
+export function getConstraintNotes(state, ingredientById = null) {
   const { utilities } = state;
   const notes = [];
+  const waterSource = getWaterSource(state, ingredientById);
 
-  if (!isWaterAvailable(utilities)) {
+  if (waterSource === 'none') {
     notes.push({ type: 'danger', text: 'Нет воды' });
-  } else if (!utilities.water && utilities.waterStock) {
+  } else if (waterSource === 'stock') {
     notes.push({ type: 'warn', text: 'Вода из запаса' });
+  } else if (waterSource === 'product') {
+    notes.push({ type: 'warn', text: 'Вода из выбранных запасов' });
   }
 
   if (!utilities.gas) {

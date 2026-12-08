@@ -9,7 +9,7 @@ const DIFFICULTY_LABELS = {
 
 export function openRecipeDialog(analysis) {
   const dialog = $('#recipeDialog');
-  const { recipe, missing } = analysis;
+  const { recipe } = analysis;
 
   if (dialog.open) dialog.close();
   $('#recipeDialogContent').innerHTML = dialogMarkup(analysis);
@@ -19,6 +19,11 @@ export function openRecipeDialog(analysis) {
   window.requestAnimationFrame(() => {
     dialog.querySelector('[data-close-dialog]')?.focus();
   });
+
+  // Кнопка «Редактировать» есть только у своих блюд.
+  if (recipe.custom) {
+    $('#recipeDialog')?.setAttribute('data-custom-recipe', recipe.id);
+  }
 }
 
 export function initRecipeDialog() {
@@ -32,6 +37,7 @@ export function initRecipeDialog() {
 
   dialog.addEventListener('close', () => {
     document.body.classList.remove('dialog-open');
+    dialog.removeAttribute('data-custom-recipe');
   });
 }
 
@@ -50,7 +56,7 @@ function dialogMarkup(analysis) {
     statusById.set(item.id, { item, status: 'optional' });
   }
 
-  const ingredientRows = recipe.ingredients
+  const ingredientRows = (recipe.ingredients ?? [])
     .map((ingredient) => {
       const entry = statusById.get(ingredient.id) ?? {
         item: { ...ingredient, meta: { name: ingredient.id, emoji: '•' } },
@@ -73,13 +79,7 @@ function dialogMarkup(analysis) {
         .join('')
     : `<li class="equipment-item is-ok">${icon('check')}<span>Можно без приборов</span><small>доступно</small></li>`;
 
-  const waterRow = recipe.needsWater
-    ? `<li class="equipment-item ${analysis.waterOk ? 'is-ok' : 'is-missing'}">
-         ${icon(analysis.waterOk ? 'check' : 'warning')}
-         <span>Вода для готовки</span>
-         <small>${analysis.waterOk ? 'есть' : 'нет'}</small>
-       </li>`
-    : `<li class="equipment-item is-muted">${icon('droplet')}<span>Вода не понадобится</span><small>можно без воды</small></li>`;
+  const conditionRows = conditionsMarkup(analysis);
 
   const missingBanner = missing.length
     ? `<div class="dialog-missing">
@@ -88,7 +88,7 @@ function dialogMarkup(analysis) {
            ${missing
              .map(
                (item) =>
-                 `<span class="missing-chip">${item.meta.emoji} ${escapeHtml(item.meta.name)}</span>`,
+                 `<span class="missing-chip">${escapeHtml(item.meta.emoji)} ${escapeHtml(item.meta.name)}</span>`,
              )
              .join('')}
          </span>
@@ -100,8 +100,8 @@ function dialogMarkup(analysis) {
       <button type="button" class="dialog-close" data-close-dialog aria-label="Закрыть рецепт">
         ${icon('close')}
       </button>
-      <span class="dialog-emoji" aria-hidden="true">${recipe.emoji}</span>
-      <span class="eyebrow">${meta.label}</span>
+      <span class="dialog-emoji" aria-hidden="true">${escapeHtml(recipe.emoji)}</span>
+      <span class="eyebrow">${meta.label}${recipe.custom ? ' · своё блюдо' : ''}</span>
       <h2 id="recipeDialogTitle">${escapeHtml(recipe.title)}</h2>
       <p>${escapeHtml(recipe.description)}</p>
       <div class="dialog-meta">
@@ -126,7 +126,7 @@ function dialogMarkup(analysis) {
           <h3>Что понадобится</h3>
           <ul class="equipment-list">
             ${equipmentRows}
-            ${waterRow}
+            ${conditionRows}
           </ul>
         </section>
       </div>
@@ -135,7 +135,7 @@ function dialogMarkup(analysis) {
         <section class="dialog-block">
           <h3>Как готовить</h3>
           <ol class="cook-steps">
-            ${recipe.steps
+            ${(recipe.steps ?? [])
               .map(
                 (step, index) => `
                   <li>
@@ -157,8 +157,62 @@ function dialogMarkup(analysis) {
 
     <footer class="dialog-footer">
       <span class="dialog-footer-note">${icon('info')} Количество продуктов можно менять по вкусу.</span>
-      <button type="button" class="btn btn-primary" data-close-dialog>Готово</button>
+      <div class="dialog-footer-actions">
+        ${
+          recipe.custom
+            ? `<button type="button" class="btn btn-ghost btn-sm" data-edit-recipe="${recipe.id}">${icon('edit')} Редактировать</button>`
+            : ''
+        }
+        <button type="button" class="btn btn-primary" data-close-dialog>Готово</button>
+      </div>
     </footer>`;
+}
+
+function conditionsMarkup(analysis) {
+  const { recipe, conditions } = analysis;
+  const rows = [];
+
+  if (conditions.water.required) {
+    const sourceLabels = {
+      tap: 'есть',
+      stock: 'из запаса',
+      product: 'из продуктов',
+      none: 'нет',
+    };
+    rows.push(`
+      <li class="equipment-item ${analysis.waterOk ? 'is-ok' : 'is-missing'}">
+        ${icon(analysis.waterOk ? 'check' : 'warning')}
+        <span>Вода для готовки</span>
+        <small>${sourceLabels[conditions.water.source] ?? (analysis.waterOk ? 'есть' : 'нет')}</small>
+      </li>`);
+  } else {
+    rows.push(`
+      <li class="equipment-item is-muted">
+        ${icon('droplet')}
+        <span>Вода не понадобится</span>
+        <small>можно без воды</small>
+      </li>`);
+  }
+
+  if (conditions.gas.required) {
+    rows.push(`
+      <li class="equipment-item ${conditions.gas.ok ? 'is-ok' : 'is-missing'}">
+        ${icon(conditions.gas.ok ? 'check' : 'warning')}
+        <span>Газ</span>
+        <small>${conditions.gas.ok ? 'есть' : 'нет'}</small>
+      </li>`);
+  }
+
+  if (conditions.electricity.required) {
+    rows.push(`
+      <li class="equipment-item ${conditions.electricity.ok ? 'is-ok' : 'is-missing'}">
+        ${icon(conditions.electricity.ok ? 'check' : 'warning')}
+        <span>Электричество</span>
+        <small>${conditions.electricity.ok ? 'есть' : 'нет'}</small>
+      </li>`);
+  }
+
+  return rows.join('');
 }
 
 function ingredientRow(item, status) {
@@ -174,7 +228,7 @@ function ingredientRow(item, status) {
 
   return `
     <li class="ingredient-item ${state.className}">
-      <span class="ingredient-emoji" aria-hidden="true">${meta.emoji ?? '•'}</span>
+      <span class="ingredient-emoji" aria-hidden="true">${escapeHtml(meta.emoji ?? '•')}</span>
       <span class="ingredient-name">${escapeHtml(meta.name)}</span>
       <span class="ingredient-amount">${escapeHtml(item.amount ?? '')}</span>
       <span class="ingredient-status">
