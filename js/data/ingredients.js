@@ -1,3 +1,9 @@
+import {
+  PRODUCT_INFO,
+  CATEGORY_STORAGE,
+  CATEGORY_DESCRIPTION,
+} from './product-info.js';
+
 /**
  * Справочник продуктов.
  *
@@ -21,7 +27,7 @@ export const CATEGORIES = [
   { id: 'drinks', name: 'Напитки и полуфабрикаты', emoji: '🥤' },
 ];
 
-export const INGREDIENTS = [
+const BASE_INGREDIENTS = [
   // ---------- Овощи и зелень ----------
   { id: 'potato', name: 'Картофель', emoji: '🥔', category: 'veg', aliases: ['картошка', 'молодой картофель', 'картофелина'], tags: ['пюре', 'суп', 'жаркое', 'гарнир'] },
   { id: 'onion', name: 'Лук репчатый', emoji: '🧅', category: 'veg', aliases: ['лук', 'лучок', 'белый лук', 'красный лук'], tags: ['зажарка', 'суп', 'салат'] },
@@ -69,7 +75,10 @@ export const INGREDIENTS = [
   // ---------- Мясо, птица, рыба и морепродукты ----------
   { id: 'chicken_fillet', name: 'Куриная грудка', emoji: '🍗', category: 'protein', aliases: ['курица', 'куриное филе', 'филе курицы', 'грудка', 'куриная грудка'], tags: ['бульон', 'жарка', 'суп'] },
   { id: 'chicken_thigh', name: 'Куриные бёдра', emoji: '🍗', category: 'protein', aliases: ['курица', 'бедра', 'бёдра', 'окорочка', 'куриные ножки'], tags: ['запекание', 'жарка'] },
-  { id: 'chicken_whole', name: 'Курица целая', emoji: '🍗', category: 'protein', aliases: ['тушка курицы', 'курочка'], tags: ['запекание', 'бульон'] },
+  { id: 'chicken_whole', name: 'Курица целая', emoji: '🍗', category: 'protein', aliases: ['тушка курицы', 'курочка', 'целая курица'], tags: ['запекание', 'бульон'], provides: ['chicken_fillet', 'chicken_thigh', 'chicken_wings', 'chicken_drumstick'] },
+  { id: 'chicken_wings', name: 'Куриные крылья', emoji: '🍗', category: 'protein', aliases: ['крылышки', 'крыло курицы'], tags: ['запекание', 'гриль'] },
+  { id: 'chicken_drumstick', name: 'Куриные голени', emoji: '🍗', category: 'protein', aliases: ['голень', 'ножка курицы', 'куриные ножки'], tags: ['запекание', 'тушение'] },
+  { id: 'chicken_leg', name: 'Куриная нога', emoji: '🍗', category: 'protein', aliases: ['окорочок', 'окорочка', 'бедро с голенью'], tags: ['запекание', 'рагу'], provides: ['chicken_thigh', 'chicken_drumstick'] },
   { id: 'turkey_fillet', name: 'Индейка', emoji: '🦃', category: 'protein', aliases: ['филе индейки', 'индюшатина'], tags: ['жарка', 'запекание'] },
   { id: 'meat_mince', name: 'Фарш', emoji: '🥩', category: 'protein', aliases: ['мясной фарш', 'фарш говяжий', 'фарш свиной', 'котлетный фарш'], tags: ['котлеты', 'соус', 'тефтели'] },
   { id: 'beef', name: 'Говядина', emoji: '🥩', category: 'protein', aliases: ['мясо говядина', 'говяжья вырезка'], tags: ['тушение', 'жарка'] },
@@ -174,6 +183,26 @@ export const INGREDIENTS = [
   { id: 'frozen_pizza', name: 'Замороженная пицца', emoji: '🍕', category: 'drinks', aliases: ['пицца замороженная', 'полуфабрикат пицца'], tags: ['полуфабрикат', 'быстро'] },
   { id: 'instant_noodles', name: 'Лапша быстрого приготовления', emoji: '🍜', category: 'drinks', aliases: ['бомж-пакет', 'лапша в стакане', 'инстант-лапша'], tags: ['запас', 'полуфабрикат', 'быстро'], stock: true },
 ];
+
+/**
+ * Дополняем базовый каталог информацией о КБЖУ, хранении и описании.
+ * Если для продукта нет отдельной записи, берём нейтральный текст категории.
+ */
+export const INGREDIENTS = BASE_INGREDIENTS.map((ingredient) => {
+  const extra = PRODUCT_INFO[ingredient.id] ?? {};
+  return {
+    ...ingredient,
+    ...extra,
+    storage:
+      extra.storage ||
+      CATEGORY_STORAGE[ingredient.category] ||
+      'Храните согласно сроку на упаковке.',
+    description:
+      extra.description ||
+      CATEGORY_DESCRIPTION[ingredient.category] ||
+      'Информация о продукте.',
+  };
+});
 
 export const INGREDIENT_BY_ID = Object.fromEntries(
   INGREDIENTS.map((ingredient) => [ingredient.id, ingredient]),

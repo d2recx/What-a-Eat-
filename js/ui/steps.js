@@ -1,17 +1,13 @@
 import { APPLIANCES } from '../data/appliances.js';
-import {
-  CATEGORIES,
-  buildIngredientMap,
-  getSelectableIngredients,
-} from '../data/ingredients.js';
+import { buildIngredientMap } from '../data/ingredients.js';
 import {
   applianceAvailability,
   getUnavailableSelected,
   getWaterSource,
 } from '../core/constraints.js';
-import { matchScore, matchesQuery } from '../core/search.js';
 import { $, applianceCount, escapeHtml } from './dom.js';
 import { icon } from './icons.js';
+import { renderCatalogStep } from './catalog.js';
 
 /* ---------- Шаг 1. Коммуникации ---------- */
 
@@ -98,7 +94,11 @@ export function renderApplianceStep(state) {
   const selected = new Set(state.appliances);
 
   const cards = APPLIANCES.map((appliance) => {
-    const availability = applianceAvailability(appliance.id, state.utilities);
+    const availability = applianceAvailability(
+      appliance.id,
+      state.utilities,
+      state.appliances,
+    );
     const isSelected = selected.has(appliance.id);
     const classes = [
       'appliance-card',
@@ -116,7 +116,13 @@ export function renderApplianceStep(state) {
         <span class="appliance-hint">${escapeHtml(appliance.hint)}</span>
         <span class="appliance-badges">
           <span class="energy-badge energy-badge--${appliance.energy}">
-            ${appliance.energy === 'gas' ? 'газ' : 'электричество'}
+            ${
+              appliance.energy === 'gas'
+                ? 'газ'
+                : appliance.energy === 'none'
+                  ? 'на плите'
+                  : 'электричество'
+            }
           </span>
           ${
             availability.available
@@ -174,8 +180,7 @@ export function renderApplianceStep(state) {
 /* ---------- Шаг 3. Продукты ---------- */
 
 export function renderProductStep(state, match, ui) {
-  renderCategories(state, ui);
-  renderProducts(state, ui);
+  renderCatalogStep(state, ui);
 
   const ingredientById = buildIngredientMap(state.customProducts ?? []);
   const stockCount = state.products.filter((id) => ingredientById[id]?.stock).length;
@@ -191,124 +196,6 @@ export function renderProductStep(state, match, ui) {
     <span>Показать блюда${count ? ` · ${count}` : ''}</span>`;
 
   $('#clearSearch').hidden = !ui.productQuery;
-}
-
-function renderCategories(state, ui) {
-  const ingredientById = buildIngredientMap(state.customProducts ?? []);
-  const selectedByCategory = new Map();
-  let selectedStock = 0;
-
-  for (const id of state.products) {
-    const ingredient = ingredientById[id];
-    if (!ingredient) continue;
-    if (ingredient.stock) selectedStock += 1;
-    selectedByCategory.set(
-      ingredient.category,
-      (selectedByCategory.get(ingredient.category) ?? 0) + 1,
-    );
-  }
-
-  const chips = [
-    `<button type="button" class="category-chip ${ui.productCategory === 'all' ? 'is-active' : ''}" data-category="all" role="tab" aria-selected="${ui.productCategory === 'all'}">
-      Все
-      ${state.products.length ? `<span class="category-count">${state.products.length}</span>` : ''}
-    </button>`,
-    `<button type="button" class="category-chip category-chip--stock ${ui.productCategory === 'stock' ? 'is-active' : ''}" data-category="stock" role="tab" aria-selected="${ui.productCategory === 'stock'}">
-      <span aria-hidden="true">📦</span>
-      Запас
-      ${selectedStock ? `<span class="category-count">${selectedStock}</span>` : ''}
-    </button>`,
-  ];
-
-  for (const category of CATEGORIES) {
-    const count = selectedByCategory.get(category.id) ?? 0;
-    const isActive = ui.productCategory === category.id;
-    chips.push(`
-      <button type="button" class="category-chip ${isActive ? 'is-active' : ''}" data-category="${category.id}" role="tab" aria-selected="${isActive}">
-        <span aria-hidden="true">${category.emoji}</span>
-        ${escapeHtml(category.name)}
-        ${count ? `<span class="category-count">${count}</span>` : ''}
-      </button>`);
-  }
-
-  $('#categoryTabs').innerHTML = chips.join('');
-}
-
-function renderProducts(state, ui) {
-  const selected = new Set(state.products);
-  const catalog = getSelectableIngredients(state.customProducts ?? []);
-  const isSearching = Boolean(ui.productQuery.trim());
-
-  let items = catalog.filter((ingredient) => {
-    const inCategory =
-      ui.productCategory === 'all'
-        ? true
-        : ui.productCategory === 'stock'
-          ? Boolean(ingredient.stock)
-          : ingredient.category === ui.productCategory;
-
-    return inCategory && matchesQuery(ingredient, ui.productQuery);
-  });
-
-  if (isSearching) {
-    items = items.sort(
-      (a, b) =>
-        matchScore(b, ui.productQuery) - matchScore(a, ui.productQuery) ||
-        a.name.localeCompare(b.name, 'ru'),
-    );
-  }
-
-  const grid = $('#productGrid');
-  const empty = $('#productEmpty');
-
-  empty.hidden = items.length > 0;
-
-  grid.innerHTML = items
-    .map((ingredient) => {
-      const isSelected = selected.has(ingredient.id);
-      const flags = [
-        ingredient.stock
-          ? `<span class="product-badge product-badge--stock" title="Запас" aria-label="Запас">${icon('box')}</span>`
-          : '',
-        ingredient.waterSource
-          ? `<span class="product-badge product-badge--water" title="Может заменить воду" aria-label="Может заменить воду">${icon('droplet')}</span>`
-          : '',
-        ingredient.custom
-          ? `<span class="product-badge product-badge--custom" title="Ваш продукт" aria-label="Ваш продукт">${icon('edit')}</span>`
-          : '',
-      ]
-        .filter(Boolean)
-        .join('');
-
-      return `
-        <button type="button" class="product-chip ${isSelected ? 'is-selected' : ''} ${ingredient.custom ? 'is-custom' : ''}" data-product="${ingredient.id}" aria-pressed="${isSelected}" title="${escapeHtml(ingredient.name)}">
-          <span class="product-emoji" aria-hidden="true">${escapeHtml(ingredient.emoji)}</span>
-          <span class="product-name">${escapeHtml(ingredient.name)}</span>
-          ${flags ? `<span class="product-flags">${flags}</span>` : ''}
-          <span class="product-check">${icon('check')}</span>
-        </button>`;
-    })
-    .join('');
-
-  if (!items.length) {
-    const message = isSearching
-      ? `По запросу «${escapeHtml(ui.productQuery)}» ничего не нашлось.`
-      : ui.productCategory === 'stock'
-        ? 'В запасе пока ничего нет. Отметьте консервы, воду или свой продукт как запас.'
-        : 'В этой категории пока нет продуктов.';
-    empty.querySelector('p').textContent = message;
-
-    let action = empty.querySelector('[data-add-product]');
-    if (!action && !isSearching) {
-      action = document.createElement('button');
-      action.type = 'button';
-      action.className = 'btn btn-ghost btn-sm';
-      action.dataset.addProduct = '';
-      action.textContent = 'Добавить свой продукт';
-      empty.append(action);
-    }
-    if (action) action.hidden = isSearching;
-  }
 }
 
 /* ---------- Навигация ---------- */

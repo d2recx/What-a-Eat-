@@ -37,9 +37,14 @@ export function isWaterAvailable(state, ingredientById = null) {
 
 /**
  * Доступен ли конкретный прибор при текущих коммуникациях.
- * Выбранность прибора здесь не проверяется — только физическая возможность.
+ * selectedAppliances нужен для приборов с зависимостью: обычный чайник
+ * работает, только если выбрана и работает плита.
  */
-export function applianceAvailability(applianceId, utilities) {
+export function applianceAvailability(
+  applianceId,
+  utilities,
+  selectedAppliances = null,
+) {
   const appliance = APPLIANCE_BY_ID[applianceId];
   if (!appliance) {
     return { available: false, reason: 'Неизвестный прибор' };
@@ -56,25 +61,45 @@ export function applianceAvailability(applianceId, utilities) {
     };
   }
 
+  if (Array.isArray(appliance.requires) && appliance.requires.length) {
+    const selected = Array.isArray(selectedAppliances)
+      ? selectedAppliances
+      : [];
+    const dependencyOk = appliance.requires.some(
+      (id) =>
+        selected.includes(id) &&
+        applianceAvailability(id, utilities).available,
+    );
+
+    if (!dependencyOk) {
+      return {
+        available: false,
+        reason: 'Нужна работающая плита',
+      };
+    }
+  }
+
   return { available: true, reason: null };
 }
 
 /** Множество выбранных пользователем и реально работающих приборов. */
 export function getAvailableAppliances(state) {
+  const selected = state.appliances ?? [];
   return new Set(
-    (state.appliances ?? []).filter(
-      (id) => applianceAvailability(id, state.utilities).available,
+    selected.filter(
+      (id) => applianceAvailability(id, state.utilities, selected).available,
     ),
   );
 }
 
 /** Выбранные, но недоступные приборы — для предупреждения в интерфейсе. */
 export function getUnavailableSelected(state) {
-  return (state.appliances ?? [])
+  const selected = state.appliances ?? [];
+  return selected
     .map((id) => ({
       id,
       appliance: APPLIANCE_BY_ID[id],
-      ...applianceAvailability(id, state.utilities),
+      ...applianceAvailability(id, state.utilities, selected),
     }))
     .filter((item) => item.appliance && !item.available);
 }

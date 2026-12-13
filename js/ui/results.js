@@ -1,4 +1,5 @@
 import { CATEGORY_META } from '../data/recipes.js';
+import { nutritionSummary } from '../core/nutrition.js';
 import {
   $,
   applianceCount,
@@ -144,6 +145,7 @@ function recipeCard(analysis, variant) {
     ? recipe.equipment.map((group) => group.label).join(' · ')
     : 'Без приборов';
   const isCustom = Boolean(recipe.custom);
+  const nutrition = nutritionSummary(recipe);
 
   const status =
     variant === 'ready'
@@ -164,7 +166,13 @@ function recipeCard(analysis, variant) {
   return `
     <button type="button" class="recipe-card ${isCustom ? 'is-custom' : ''}" data-recipe="${recipe.id}" aria-label="Открыть рецепт: ${escapeHtml(recipe.title)}">
       <span class="recipe-card-head">
-        <span class="recipe-emoji cat-${meta.color}" aria-hidden="true">${escapeHtml(recipe.emoji)}</span>
+        <span class="recipe-emoji cat-${meta.color}" aria-hidden="true">
+          ${
+            recipe.image
+              ? `<img class="recipe-image" data-media-image src="${escapeHtml(recipe.image)}" alt="">`
+              : escapeHtml(recipe.emoji)
+          }
+        </span>
         <span class="recipe-time">${icon('clock')} ${formatTime(recipe.time)}</span>
       </span>
       <span class="recipe-category">${meta.label}${isCustom ? ' · своё блюдо' : ''}</span>
@@ -175,6 +183,11 @@ function recipeCard(analysis, variant) {
         <span>${escapeHtml(equipmentText)}</span>
         <span class="meta-dot" aria-hidden="true">·</span>
         <span>${servingsLabel(recipe.servings)}</span>
+        ${
+          nutrition
+            ? `<span class="meta-dot" aria-hidden="true">·</span><span>${escapeHtml(nutrition)}</span>`
+            : ''
+        }
       </span>
       ${status}
     </button>`;

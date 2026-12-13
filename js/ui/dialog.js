@@ -1,4 +1,5 @@
 import { CATEGORY_META } from '../data/recipes.js';
+import { macrosSummary, nutritionPerPortion } from '../core/nutrition.js';
 import { $, escapeHtml, formatTime, servingsLabel } from './dom.js';
 import { icon } from './icons.js';
 
@@ -80,6 +81,23 @@ function dialogMarkup(analysis) {
     : `<li class="equipment-item is-ok">${icon('check')}<span>Можно без приборов</span><small>доступно</small></li>`;
 
   const conditionRows = conditionsMarkup(analysis);
+  const portion = nutritionPerPortion(recipe);
+  const nutritionBlock = `
+    <section class="dialog-block">
+      <h3>На одну порцию</h3>
+      ${
+        portion
+          ? `<div class="nutrition-table">
+               <div class="nutrition-row"><span>Калории</span><strong>${portion.kcal} ккал</strong></div>
+               <div class="nutrition-row"><span>Белки</span><strong>${portion.protein} г</strong></div>
+               <div class="nutrition-row"><span>Жиры</span><strong>${portion.fat} г</strong></div>
+               <div class="nutrition-row"><span>Углеводы</span><strong>${portion.carbs} г</strong></div>
+             </div>
+             <p class="nutrition-note">${escapeHtml(macrosSummary(portion))} · примерно ${portion.weight} г. Значения справочные.</p>`
+          : '<p class="product-dialog-text">КБЖУ для этого блюда пока не указаны.</p>'
+      }
+      <p class="dialog-storage">${icon('box')} <span>${escapeHtml(recipe.storage || 'Храните готовое блюдо в холодильнике не дольше 2 суток.')}</span></p>
+    </section>`;
 
   const missingBanner = missing.length
     ? `<div class="dialog-missing">
@@ -100,7 +118,13 @@ function dialogMarkup(analysis) {
       <button type="button" class="dialog-close" data-close-dialog aria-label="Закрыть рецепт">
         ${icon('close')}
       </button>
-      <span class="dialog-emoji" aria-hidden="true">${escapeHtml(recipe.emoji)}</span>
+      <span class="dialog-emoji" aria-hidden="true">
+        ${
+          recipe.image
+            ? `<img class="recipe-image" data-media-image src="${escapeHtml(recipe.image)}" alt="">`
+            : escapeHtml(recipe.emoji)
+        }
+      </span>
       <span class="eyebrow">${meta.label}${recipe.custom ? ' · своё блюдо' : ''}</span>
       <h2 id="recipeDialogTitle">${escapeHtml(recipe.title)}</h2>
       <p>${escapeHtml(recipe.description)}</p>
@@ -121,6 +145,8 @@ function dialogMarkup(analysis) {
           ${missingBanner}
           <ul class="ingredient-list">${ingredientRows}</ul>
         </section>
+
+        ${nutritionBlock}
 
         <section class="dialog-block">
           <h3>Что понадобится</h3>
@@ -225,6 +251,11 @@ function ingredientRow(item, status) {
     optional: { className: 'is-optional', label: 'по желанию', iconName: null },
   };
   const state = statusMap[status] ?? statusMap.missing;
+  const coveredBy = item.coveredBy;
+  const label =
+    status === 'have' && coveredBy
+      ? `есть (из: ${coveredBy.name.toLowerCase()})`
+      : state.label;
 
   return `
     <li class="ingredient-item ${state.className}">
@@ -233,7 +264,7 @@ function ingredientRow(item, status) {
       <span class="ingredient-amount">${escapeHtml(item.amount ?? '')}</span>
       <span class="ingredient-status">
         ${state.iconName ? icon(state.iconName) : ''}
-        ${state.label}
+        ${escapeHtml(label)}
       </span>
     </li>`;
 }

@@ -1,4 +1,5 @@
-const CACHE_NAME = 'what-to-eat-v4';
+const CACHE_NAME = 'what-to-eat-v5';
+const IMAGE_CACHE = 'what-to-eat-images-v1';
 
 const APP_SHELL = [
   './',
@@ -11,15 +12,21 @@ const APP_SHELL = [
   './js/core/constraints.js',
   './js/core/ids.js',
   './js/core/matcher.js',
+  './js/core/nutrition.js',
+  './js/core/recipe-import.js',
   './js/core/search.js',
   './js/core/storage.js',
   './js/data/appliances.js',
   './js/data/ingredients.js',
+  './js/data/product-info.js',
+  './js/data/recipe-info.js',
   './js/data/recipes.js',
+  './js/ui/catalog.js',
   './js/ui/dialog.js',
   './js/ui/dom.js',
   './js/ui/icons.js',
   './js/ui/manage.js',
+  './js/ui/product-dialog.js',
   './js/ui/pwa.js',
   './js/ui/results.js',
   './js/ui/steps.js',
@@ -51,7 +58,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== CACHE_NAME)
+            .filter((key) => key !== CACHE_NAME && key !== IMAGE_CACHE)
             .map((key) => caches.delete(key)),
         ),
       )
@@ -65,6 +72,26 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+
+  // Картинки: отдельный кэш, чтобы фото продуктов и блюд открывались офлайн.
+  if (request.destination === 'image') {
+    event.respondWith(
+      caches.open(IMAGE_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        const network = fetch(request)
+          .then((response) => {
+            if (response.ok || response.type === 'opaque') {
+              cache.put(request, response.clone());
+            }
+            return response;
+          })
+          .catch(() => cached);
+        return cached || network;
+      }),
+    );
+    return;
+  }
+
   if (url.origin !== self.location.origin) return;
 
   // Навигация: свежая страница из сети, при офлайне — оболочка из кэша.

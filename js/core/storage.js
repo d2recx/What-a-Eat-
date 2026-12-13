@@ -10,8 +10,10 @@ import { normalize } from './search.js';
 import { makeId } from './ids.js';
 import { DEFAULT_UTILITIES } from './constraints.js';
 
-export const STORAGE_KEY = 'what-to-eat:v2';
+export const STORAGE_KEY = 'what-to-eat:v3';
+export const PREVIOUS_STORAGE_KEY = 'what-to-eat:v2';
 export const LEGACY_STORAGE_KEY = 'what-to-eat:v1';
+export const LEGACY_STORAGE_KEYS = [PREVIOUS_STORAGE_KEY, LEGACY_STORAGE_KEY];
 
 export const DEFAULT_STATE = {
   utilities: { ...DEFAULT_UTILITIES },
@@ -19,6 +21,7 @@ export const DEFAULT_STATE = {
   products: [],
   customProducts: [],
   customRecipes: [],
+  settings: { proxyUrl: '' },
 };
 
 const APPLIANCE_IDS = new Set(APPLIANCES.map((appliance) => appliance.id));
@@ -69,6 +72,26 @@ function cleanList(value, maxItems = 20, maxLength = 80) {
   ];
 }
 
+function cleanNumber(value, max = 100000) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0) return null;
+  return Math.min(max, Math.round(number * 10) / 10);
+}
+
+function sanitizeNutrition(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+
+  const nutrition = {
+    kcal: cleanNumber(raw.kcal, 2000),
+    protein: cleanNumber(raw.protein, 200),
+    fat: cleanNumber(raw.fat, 200),
+    carbs: cleanNumber(raw.carbs, 500),
+  };
+
+  if (Object.values(nutrition).every((value) => value === null)) return null;
+  return nutrition;
+}
+
 function cleanId(value) {
   const id = String(value ?? '')
     .toLowerCase()
@@ -84,6 +107,16 @@ function uniqueKnownIds(value, knownIds) {
       value.filter((id) => typeof id === 'string' && knownIds.has(id)),
     ),
   ];
+}
+
+function sanitizeSettings(raw) {
+  const settings = { ...DEFAULT_STATE.settings };
+  if (!raw || typeof raw !== 'object') return settings;
+
+  const proxyUrl = cleanString(raw.proxyUrl, 500);
+  if (/^https?:\/\//i.test(proxyUrl)) settings.proxyUrl = proxyUrl;
+
+  return settings;
 }
 
 function sanitizeUtilities(raw) {
@@ -173,6 +206,21 @@ function sanitizeCustomProducts(raw) {
       waterSource: Boolean(item.waterSource),
       pantry: false,
       custom: true,
+      ...(cleanString(item.description, 300)
+        ? { description: cleanString(item.description, 300) }
+        : {}),
+      ...(cleanString(item.storage, 300)
+        ? { storage: cleanString(item.storage, 300) }
+        : {}),
+      ...(sanitizeNutrition(item.nutrition)
+        ? { nutrition: sanitizeNutrition(item.nutrition) }
+        : {}),
+      ...(cleanList(item.variants, 12, 60).length
+        ? { variants: cleanList(item.variants, 12, 60) }
+        : {}),
+      ...(cleanString(item.image, 500)
+        ? { image: cleanString(item.image, 500) }
+        : {}),
     });
   }
 
@@ -260,6 +308,21 @@ function sanitizeCustomRecipes(raw, ingredientById) {
       tips: cleanString(item.tips, 500),
       tags: [...new Set([...cleanList(item.tags), 'своё'])],
       custom: true,
+      ...(sanitizeNutrition(item.nutritionPer100g)
+        ? { nutritionPer100g: sanitizeNutrition(item.nutritionPer100g) }
+        : {}),
+      ...(cleanNumber(item.portionWeight, 5000)
+        ? { portionWeight: cleanNumber(item.portionWeight, 5000) }
+        : {}),
+      ...(cleanString(item.storage, 300)
+        ? { storage: cleanString(item.storage, 300) }
+        : {}),
+      ...(cleanString(item.image, 500)
+        ? { image: cleanString(item.image, 500) }
+        : {}),
+      ...(cleanString(item.sourceUrl, 500)
+        ? { sourceUrl: cleanString(item.sourceUrl, 500) }
+        : {}),
     });
   }
 
@@ -291,6 +354,7 @@ export function sanitizeState(raw) {
     products: products ?? [],
     customProducts,
     customRecipes,
+    settings: sanitizeSettings(source.settings),
   };
 }
 
@@ -299,8 +363,14 @@ export function loadState() {
   try {
     let raw = localStorage.getItem(STORAGE_KEY);
 
-    // Мягкая миграция со старой версии: выбор приборов и продуктов сохраняется.
-    if (!raw) raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    // Мягкая миграция: сначала v2, затем самая старая v1.
+    // Выбор приборов, продуктов и свои рецепты сохраняются.
+    if (!raw) {
+      for (const key of LEGACY_STORAGE_KEYS) {
+        raw = localStorage.getItem(key);
+        if (raw) break;
+      }
+    }
     if (!raw) return clone(DEFAULT_STATE);
 
     const parsed = JSON.parse(raw);
@@ -323,6 +393,7 @@ export function saveState(state) {
         products: state.products,
         customProducts: state.customProducts,
         customRecipes: state.customRecipes,
+        settings: state.settings,
       }),
     );
   } catch {
@@ -333,7 +404,9 @@ export function saveState(state) {
 export function clearState() {
   try {
     localStorage.removeItem(STORAGE_KEY);
-    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    for (const key of LEGACY_STORAGE_KEYS) {
+      localStorage.removeItem(key);
+    }
   } catch {
     // ignore
   }

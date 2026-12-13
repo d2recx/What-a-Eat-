@@ -1,6 +1,8 @@
 /**
  * Кухонные приборы.
- * energy: 'gas' — работает от газа, 'electric' — от электричества.
+ * energy: 'gas' — работает от газа, 'electric' — от электричества,
+ *   'none' — сам не потребляет энергию (например, обычный чайник на плите).
+ * requires — приборы, без которых он не работает. Достаточно любого из списка.
  * icon — id символа из SVG-спрайта в index.html.
  */
 export const APPLIANCES = [
@@ -51,6 +53,15 @@ export const APPLIANCES = [
     energy: 'electric',
     icon: 'kettle',
     hint: 'Кипяток за пару минут',
+  },
+  {
+    id: 'stovetop_kettle',
+    name: 'Обычный чайник',
+    shortName: 'Обычный чайник',
+    energy: 'none',
+    icon: 'kettle',
+    hint: 'Кипятится на газовой или электрической плите',
+    requires: ['stove_gas', 'stove_electric'],
   },
   {
     id: 'multicooker',

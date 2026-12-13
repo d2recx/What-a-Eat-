@@ -14,6 +14,11 @@ import {
 } from '../state.js';
 import { downloadBackup, parseBackup } from '../core/backup.js';
 import { makeId } from '../core/ids.js';
+import {
+  fetchRecipeFromUrl,
+  parseRecipeText,
+  validateImportedDraft,
+} from '../core/recipe-import.js';
 import { normalize } from '../core/search.js';
 import { $, escapeHtml, formatTime } from './dom.js';
 import { icon } from './icons.js';
@@ -21,6 +26,7 @@ import { showToast } from './toast.js';
 
 let dialog = null;
 let content = null;
+let importDraft = null;
 
 /* ---------- Инициализация ---------- */
 
@@ -235,6 +241,41 @@ function openProductForm(id = '') {
         <small>Необязательно. Помогают поиску и подсказкам.</small>
       </label>
 
+      <div class="form-grid">
+        <label class="field field--short">
+          <span>Ккал / 100 г</span>
+          <input type="number" name="nutritionKcal" value="${product.nutrition?.kcal ?? ''}" min="0" max="2000" step="1" inputmode="decimal">
+        </label>
+        <label class="field field--short">
+          <span>Белки / 100 г</span>
+          <input type="number" name="nutritionProtein" value="${product.nutrition?.protein ?? ''}" min="0" max="200" step="0.1" inputmode="decimal">
+        </label>
+        <label class="field field--short">
+          <span>Жиры / 100 г</span>
+          <input type="number" name="nutritionFat" value="${product.nutrition?.fat ?? ''}" min="0" max="200" step="0.1" inputmode="decimal">
+        </label>
+        <label class="field field--short">
+          <span>Углеводы / 100 г</span>
+          <input type="number" name="nutritionCarbs" value="${product.nutrition?.carbs ?? ''}" min="0" max="500" step="0.1" inputmode="decimal">
+        </label>
+      </div>
+
+      <label class="field">
+        <span>Описание</span>
+        <textarea name="description" rows="2" maxlength="300" placeholder="Что это за продукт и для чего он подходит">${escapeHtml(product.description ?? '')}</textarea>
+      </label>
+
+      <label class="field">
+        <span>Как хранить</span>
+        <input name="storage" value="${escapeHtml(product.storage ?? '')}" maxlength="300" placeholder="Например: в холодильнике 3–5 дней">
+      </label>
+
+      <label class="field">
+        <span>Варианты</span>
+        <input name="variants" value="${escapeHtml((product.variants ?? []).join(', '))}" placeholder="например: белый, бурый, басмати">
+        <small>Необязательно. Покажем как подсказку в карточке продукта.</small>
+      </label>
+
       <div class="form-checks">
         <label class="form-check">
           <input type="checkbox" name="stock" ${product.stock ? 'checked' : ''}>
@@ -290,10 +331,12 @@ function openRecipeManager() {
       title: 'Свои блюда',
       subtitle:
         'Свои рецепты учитывают продукты, приборы, воду, газ и электричество.',
-      action: button('Новое блюдо', 'new-recipe', {
+      action: `${button('Новое блюдо', 'new-recipe', {
         variant: 'btn-primary',
         iconName: 'plus',
-      }),
+      })}${button('Импорт рецепта', 'import-recipe', {
+        iconName: 'download',
+      })}`,
     })}
     <div class="app-dialog-body">
       ${rows}
@@ -428,6 +471,38 @@ function openRecipeForm(id = '') {
       </label>
 
       <div class="form-section">
+        <h3>Пищевая ценность</h3>
+        <p class="form-hint">Необязательно. Значения на 100 г готового блюда и вес одной порции в граммах.</p>
+        <div class="form-grid">
+          <label class="field field--short">
+            <span>Ккал / 100 г</span>
+            <input type="number" name="nutritionKcal" value="${recipe.nutritionPer100g?.kcal ?? ''}" min="0" max="2000" step="1" inputmode="decimal">
+          </label>
+          <label class="field field--short">
+            <span>Белки / 100 г</span>
+            <input type="number" name="nutritionProtein" value="${recipe.nutritionPer100g?.protein ?? ''}" min="0" max="200" step="0.1" inputmode="decimal">
+          </label>
+          <label class="field field--short">
+            <span>Жиры / 100 г</span>
+            <input type="number" name="nutritionFat" value="${recipe.nutritionPer100g?.fat ?? ''}" min="0" max="200" step="0.1" inputmode="decimal">
+          </label>
+          <label class="field field--short">
+            <span>Углеводы / 100 г</span>
+            <input type="number" name="nutritionCarbs" value="${recipe.nutritionPer100g?.carbs ?? ''}" min="0" max="500" step="0.1" inputmode="decimal">
+          </label>
+          <label class="field field--short">
+            <span>Вес порции, г</span>
+            <input type="number" name="portionWeight" value="${recipe.portionWeight ?? ''}" min="1" max="5000" step="1" inputmode="numeric">
+          </label>
+        </div>
+      </div>
+
+      <label class="field">
+        <span>Как хранить готовое блюдо</span>
+        <input name="storage" value="${escapeHtml(recipe.storage ?? '')}" maxlength="300" placeholder="Например: в холодильнике до 2 суток">
+      </label>
+
+      <div class="form-section">
         <div class="form-section-head">
           <h3>Ингредиенты</h3>
           <button type="button" class="btn btn-ghost btn-sm" data-action="add-ingredient-row">${icon('plus')} Добавить</button>
@@ -553,6 +628,8 @@ function handleSubmit(event) {
     saveProduct(form);
   } else if (form.dataset.form === 'recipe') {
     saveRecipe(form);
+  } else if (form.dataset.form === 'import-recipe') {
+    saveImportedRecipe(form);
   }
 }
 
@@ -566,6 +643,16 @@ function saveProduct(form) {
   const tags = parseList(data.get('tags'));
   const waterSource = data.get('waterSource') === 'on';
   const stock = data.get('stock') === 'on' || waterSource;
+  const description = cleanInput(data.get('description'));
+  const storage = cleanInput(data.get('storage'));
+  const variants = parseList(data.get('variants'));
+  const nutrition = {
+    kcal: numberOrNull(data.get('nutritionKcal')),
+    protein: numberOrNull(data.get('nutritionProtein')),
+    fat: numberOrNull(data.get('nutritionFat')),
+    carbs: numberOrNull(data.get('nutritionCarbs')),
+  };
+  const hasNutrition = Object.values(nutrition).some((value) => value !== null);
 
   if (!name) {
     setFormError(form, 'Введите название продукта.');
@@ -603,6 +690,10 @@ function saveProduct(form) {
     waterSource,
     pantry: false,
     custom: true,
+    ...(description ? { description } : {}),
+    ...(storage ? { storage } : {}),
+    ...(variants.length ? { variants } : {}),
+    ...(hasNutrition ? { nutrition } : {}),
   };
 
   setState((current) => {
@@ -691,6 +782,16 @@ function saveRecipe(form) {
     )
     .filter(Boolean);
 
+  const nutrition = {
+    kcal: numberOrNull(data.get('nutritionKcal')),
+    protein: numberOrNull(data.get('nutritionProtein')),
+    fat: numberOrNull(data.get('nutritionFat')),
+    carbs: numberOrNull(data.get('nutritionCarbs')),
+  };
+  const hasNutrition = Object.values(nutrition).some((value) => value !== null);
+  const portionWeight = numberOrNull(data.get('portionWeight'));
+  const storage = cleanInput(data.get('storage'));
+
   const state = getState();
   const existing = state.customRecipes.find((recipe) => recipe.id === id);
   const recipe = {
@@ -720,6 +821,9 @@ function saveRecipe(form) {
     tips: cleanInput(data.get('tips')),
     tags: ['своё'],
     custom: true,
+    ...(hasNutrition ? { nutritionPer100g: nutrition } : {}),
+    ...(portionWeight ? { portionWeight } : {}),
+    ...(storage ? { storage } : {}),
   };
 
   setState((current) => {
@@ -785,6 +889,388 @@ function removeRecipe(id) {
   openRecipeManager();
 }
 
+/* ---------- Импорт рецептов ---------- */
+
+function openRecipeImport() {
+  importDraft = null;
+  const state = getState();
+
+  showDialog(`
+    ${dialogHead({
+      eyebrow: 'Импорт',
+      title: 'Добавить рецепт из интернета',
+      subtitle:
+        'Вставьте текст рецепта или загрузите страницу через свой CORS-прокси. Публичные прокси не используем.',
+    })}
+    <div class="app-dialog-body import-dialog">
+      <section class="import-panel">
+        <h3>${icon('download')} По ссылке</h3>
+        <div class="form-grid">
+          <label class="field field--wide">
+            <span>Ссылка на рецепт</span>
+            <input type="url" id="importUrl" placeholder="https://example.com/recipe" autocomplete="off">
+          </label>
+          <label class="field field--wide">
+            <span>Ваш CORS-прокси</span>
+            <input type="url" id="importProxy" value="${escapeHtml(state.settings?.proxyUrl ?? '')}" placeholder="https://мой-прокси.example/?url={url}" autocomplete="off">
+            <small>Можно указать шаблон с <code>{url}</code> или адрес, к которому добавится <code>?url=…</code>. Настройка сохранится в браузере.</small>
+          </label>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" data-action="import-url">
+          ${icon('download')} Загрузить по ссылке
+        </button>
+      </section>
+
+      <div class="import-divider"><span>или</span></div>
+
+      <section class="import-panel">
+        <h3>${icon('book')} Текст или JSON-LD</h3>
+        <label class="field">
+          <span>Вставьте рецепт</span>
+          <textarea id="importText" rows="9" placeholder="Название блюда
+Короткое описание
+
+Ингредиенты:
+- 200 г муки
+- 2 яйца
+
+Приготовление:
+1. Смешайте продукты.
+2. Запекайте 20 минут."></textarea>
+        </label>
+        <button type="button" class="btn btn-primary btn-sm" data-action="import-text">
+          ${icon('sparkles')} Разобрать текст
+        </button>
+      </section>
+
+      <p class="form-error" data-import-error hidden></p>
+      <p class="form-hint">
+        ${icon('info')}
+        Можно вставить JSON-LD из исходного кода страницы. Если продукт не найден в каталоге, предложим создать свой.
+      </p>
+    </div>`);
+}
+
+function setImportError(message, tone = 'error') {
+  const error = content.querySelector('[data-import-error]');
+  if (!error) return;
+  error.hidden = !message;
+  error.textContent = message;
+  error.classList.toggle('is-info', tone === 'info');
+}
+
+async function handleImportSource(mode) {
+  const state = getState();
+  const proxy = content.querySelector('#importProxy')?.value.trim() ?? '';
+
+  if (proxy !== (state.settings?.proxyUrl ?? '')) {
+    setState((current) => ({
+      ...current,
+      settings: { ...current.settings, proxyUrl: proxy },
+    }));
+  }
+
+  try {
+    setImportError('');
+    let draft;
+
+    if (mode === 'url') {
+      const url = content.querySelector('#importUrl')?.value.trim() ?? '';
+      if (!url) throw new Error('Вставьте ссылку на рецепт.');
+      setImportError('Загружаем страницу через прокси…', 'info');
+      draft = await fetchRecipeFromUrl(url, proxy);
+    } else {
+      const text = content.querySelector('#importText')?.value ?? '';
+      draft = parseRecipeText(text);
+    }
+
+    const invalid = validateImportedDraft(draft);
+    if (invalid) throw new Error(invalid);
+
+    importDraft = draft;
+    renderImportPreview(draft);
+  } catch (error) {
+    setImportError(
+      error instanceof Error ? error.message : 'Не удалось разобрать рецепт.',
+    );
+  }
+}
+
+function renderImportPreview(draft) {
+  const matched = draft.ingredients.filter((ingredient) => ingredient.id);
+  const ingredientRows = matched.length
+    ? matched.map((ingredient) => ingredientRowMarkup(ingredient)).join('')
+    : '<p class="form-hint">Ни один продукт не найден в каталоге. Ниже можно создать свои.</p>';
+
+  const unmatched = draft.unmatched.length
+    ? `<div class="import-unmatched">
+        <h3>Не найдено в каталоге</h3>
+        <p class="form-hint">Отметьте продукты, которые нужно создать. Они появятся в «Моих продуктах».</p>
+        <div class="import-unmatched-list">
+          ${draft.unmatched
+            .map(
+              (item) => `
+                <label class="import-unmatched-item">
+                  <input type="checkbox" name="create_unmatched" value="${escapeHtml(item.rawName)}" checked>
+                  <span class="check-box" aria-hidden="true">${icon('check')}</span>
+                  <span>
+                    <strong>${escapeHtml(item.rawName)}</strong>
+                    <small>${escapeHtml(item.amount)} · создать свой продукт</small>
+                  </span>
+                </label>`,
+            )
+            .join('')}
+        </div>
+      </div>`
+    : '';
+
+  const categoryOptions = Object.entries(CATEGORY_META)
+    .map(
+      ([value, meta]) => `
+        <option value="${value}" ${value === draft.category ? 'selected' : ''}>${escapeHtml(meta.label)}</option>`,
+    )
+    .join('');
+
+  showDialog(`
+    ${dialogHead({
+      eyebrow: 'Предпросмотр',
+      title: draft.title,
+      subtitle:
+        'Проверьте название, продукты и шаги. Потом рецепт появится в «Моих блюдах».',
+      action: button('Начать заново', 'import-recipe', { iconName: 'reset' }),
+    })}
+    <form class="app-form app-dialog-body" data-form="import-recipe" novalidate>
+      <div class="form-grid">
+        <label class="field field--wide">
+          <span>Название блюда*</span>
+          <input name="title" value="${escapeHtml(draft.title)}" maxlength="120" required>
+        </label>
+        <label class="field field--emoji">
+          <span>Эмодзи</span>
+          <input name="emoji" value="${escapeHtml(draft.emoji)}" maxlength="12">
+        </label>
+        <label class="field">
+          <span>Категория</span>
+          <select name="category">${categoryOptions}</select>
+        </label>
+        <label class="field field--short">
+          <span>Время, мин*</span>
+          <input type="number" name="time" value="${Number(draft.time)}" min="1" max="720" inputmode="numeric" required>
+        </label>
+        <label class="field field--short">
+          <span>Порций*</span>
+          <input type="number" name="servings" value="${Number(draft.servings)}" min="1" max="20" inputmode="numeric" required>
+        </label>
+      </div>
+
+      <label class="field">
+        <span>Короткое описание</span>
+        <textarea name="description" rows="2" maxlength="300">${escapeHtml(draft.description)}</textarea>
+      </label>
+
+      <div class="form-section">
+        <div class="form-section-head">
+          <h3>Ингредиенты из каталога</h3>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="add-ingredient-row">${icon('plus')} Добавить</button>
+        </div>
+        <div class="recipe-ingredient-rows" data-ingredient-rows>${ingredientRows}</div>
+      </div>
+
+      ${unmatched}
+
+      <div class="form-section">
+        <div class="form-section-head">
+          <h3>Шаги приготовления</h3>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="add-step-row">${icon('plus')} Добавить шаг</button>
+        </div>
+        <div class="recipe-step-rows" data-step-rows>
+          ${draft.steps.map((step) => stepRowMarkup(step)).join('')}
+        </div>
+      </div>
+
+      <label class="field">
+        <span>Как хранить готовое блюдо</span>
+        <input name="storage" value="${escapeHtml(draft.storage)}" maxlength="300">
+      </label>
+
+      <label class="field">
+        <span>Совет или заметка</span>
+        <textarea name="tips" rows="2" maxlength="500">${escapeHtml(draft.tips)}</textarea>
+      </label>
+
+      <p class="form-hint">
+        ${icon('info')}
+        КБЖУ для импортированного блюда добавьте вручную при редактировании. Пока карточка покажет продукты и шаги без цифр.
+      </p>
+
+      <p class="form-error" data-form-error hidden></p>
+
+      <div class="app-form-actions">
+        <span class="app-form-spacer"></span>
+        <button type="button" class="btn btn-ghost" data-action="import-recipe">Отмена</button>
+        <button type="submit" class="btn btn-primary">${icon('check')} Сохранить рецепт</button>
+      </div>
+    </form>`);
+}
+
+function saveImportedRecipe(form) {
+  if (!importDraft) {
+    setFormError(form, 'Черновик импорта потерялся. Начните импорт заново.');
+    return;
+  }
+
+  const data = new FormData(form);
+  const title = cleanInput(data.get('title'));
+  if (!title) {
+    setFormError(form, 'Введите название блюда.');
+    form.elements.title?.focus();
+    return;
+  }
+
+  const state = getState();
+  const ingredientById = buildIngredientMap(state.customProducts ?? []);
+  const used = new Set();
+  const ingredients = [];
+
+  for (const row of form.querySelectorAll('[data-ingredient-row]')) {
+    const productId = row.querySelector('[name="ingredient_id"]')?.value;
+    if (!productId || used.has(productId) || !ingredientById[productId]) continue;
+
+    used.add(productId);
+    ingredients.push({
+      id: productId,
+      amount:
+        cleanInput(row.querySelector('[name="ingredient_amount"]')?.value) ||
+        'по вкусу',
+      optional: Boolean(row.querySelector('[name="ingredient_optional"]')?.checked),
+      ...(ingredientById[productId].pantry ? { pantry: true } : {}),
+    });
+  }
+
+  const checkedRaw = new Set(
+    [...form.querySelectorAll('[name="create_unmatched"]:checked')].map(
+      (input) => input.value,
+    ),
+  );
+  const newProducts = [];
+
+  for (const item of importDraft.unmatched) {
+    if (!checkedRaw.has(item.rawName)) continue;
+
+    const existing = Object.values(ingredientById).find(
+      (product) => normalize(product.name) === normalize(item.rawName),
+    );
+
+    let product = existing;
+    if (!product) {
+      product = {
+        id: makeId('custom_product'),
+        name: item.rawName,
+        emoji: '🛒',
+        category: 'grocery',
+        aliases: [],
+        tags: ['импорт'],
+        stock: false,
+        waterSource: false,
+        pantry: false,
+        custom: true,
+      };
+      newProducts.push(product);
+      ingredientById[product.id] = product;
+    }
+
+    if (used.has(product.id)) continue;
+    used.add(product.id);
+    ingredients.push({
+      id: product.id,
+      amount: item.amount || 'по вкусу',
+    });
+  }
+
+  if (!ingredients.some((ingredient) => !ingredient.pantry)) {
+    setFormError(
+      form,
+      'Добавьте хотя бы один продукт или отметьте создание своих продуктов.',
+    );
+    return;
+  }
+
+  const steps = [...form.querySelectorAll('[name="step"]')]
+    .map((field) => cleanInput(field.value))
+    .filter(Boolean);
+  if (!steps.length) {
+    setFormError(form, 'Добавьте хотя бы один шаг приготовления.');
+    return;
+  }
+
+  const recipe = {
+    id: makeId('custom_recipe'),
+    title,
+    emoji: cleanInput(data.get('emoji')) || '🍽️',
+    category: CATEGORY_META[data.get('category')] ? data.get('category') : 'dinner',
+    time: clamp(Number(data.get('time')), 1, 720, 30),
+    servings: clamp(Number(data.get('servings')), 1, 20, 2),
+    difficulty: importDraft.difficulty,
+    description:
+      cleanInput(data.get('description')) ||
+      'Рецепт, импортированный из интернета.',
+    equipment: importDraft.equipment,
+    needsWater: importDraft.needsWater,
+    requiresGas: importDraft.requiresGas,
+    requiresElectricity: importDraft.requiresElectricity,
+    ingredients,
+    steps,
+    tips: cleanInput(data.get('tips')),
+    storage:
+      cleanInput(data.get('storage')) ||
+      'В холодильнике до 2 суток.',
+    tags: ['импорт', 'своё'],
+    custom: true,
+    ...(importDraft.image ? { image: importDraft.image } : {}),
+    ...(importDraft.sourceUrl ? { sourceUrl: importDraft.sourceUrl } : {}),
+  };
+
+  setState((current) => {
+    return {
+      ...current,
+      customProducts: [...current.customProducts, ...newProducts],
+      products: [
+        ...current.products,
+        ...newProducts
+          .map((product) => product.id)
+          .filter((id) => !current.products.includes(id)),
+      ],
+      customRecipes: [...current.customRecipes, recipe],
+    };
+  });
+
+  importDraft = null;
+  showToast(
+    newProducts.length
+      ? 'Рецепт сохранён, новые продукты добавлены'
+      : 'Импортированный рецепт сохранён',
+  );
+  openRecipeManager();
+}
+
+function saveProxySetting() {
+  const input = content.querySelector('#proxyUrlInput');
+  if (!input) return;
+
+  const value = cleanInput(input.value);
+  if (value && !/^https?:\/\//i.test(value)) {
+    window.alert('Адрес прокси должен начинаться с http:// или https://');
+    input.focus();
+    return;
+  }
+
+  setState((current) => ({
+    ...current,
+    settings: { ...current.settings, proxyUrl: value },
+  }));
+  showToast(value ? 'Прокси для импорта сохранён' : 'Прокси удалён');
+}
+
 /* ---------- Данные: экспорт и импорт ---------- */
 
 function openDataDialog() {
@@ -815,6 +1301,19 @@ function openDataDialog() {
           )
           .join('')}
       </div>
+
+      <section class="data-card data-card--settings">
+        <h3>${icon('upload')} Импорт по ссылке</h3>
+        <p>Укажите свой CORS-прокси. Он нужен, потому что сайты рецептов не разрешают браузеру читать их страницы напрямую.</p>
+        <label class="field">
+          <span>Адрес прокси</span>
+          <input type="url" id="proxyUrlInput" value="${escapeHtml(state.settings?.proxyUrl ?? '')}" placeholder="https://мой-прокси.example/?url={url}" autocomplete="off">
+          <small>Шаблон <code>{url}</code> заменяется на ссылку рецепта. Если шаблона нет, добавим параметр <code>?url=…</code>.</small>
+        </label>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="save-proxy">
+          ${icon('check')} Сохранить прокси
+        </button>
+      </section>
 
       <div class="data-grid">
         <section class="data-card">
@@ -909,6 +1408,18 @@ function handleClick(event) {
     case 'new-recipe':
       openRecipeForm();
       break;
+    case 'import-recipe':
+      openRecipeImport();
+      break;
+    case 'import-url':
+      handleImportSource('url');
+      break;
+    case 'import-text':
+      handleImportSource('text');
+      break;
+    case 'save-proxy':
+      saveProxySetting();
+      break;
     case 'edit-recipe':
       openRecipeForm(id);
       break;
@@ -995,6 +1506,13 @@ function cleanInput(value) {
 function clamp(value, min, max, fallback) {
   if (!Number.isFinite(value)) return fallback;
   return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+function numberOrNull(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return null;
+  const number = Number(text.replace(',', '.'));
+  return Number.isFinite(number) && number >= 0 ? Math.round(number * 10) / 10 : null;
 }
 
 function setFormError(form, message) {

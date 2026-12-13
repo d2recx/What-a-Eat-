@@ -1,3 +1,5 @@
+import { RECIPE_INFO } from './recipe-info.js';
+
 /**
  * Стартовая база рецептов.
  *
@@ -6,7 +8,7 @@
  * ingredients[].optional — не влияет на попадание в подборку.
  * ingredients[].pantry — базовая кладовка (соль, масло, специи).
  */
-export const RECIPES = [
+const BASE_RECIPES = [
   {
     id: 'yogurt_bowl',
     title: 'Йогурт-боул с бананом и орехами',
@@ -181,7 +183,13 @@ export const RECIPES = [
     description: 'Тёплая овсянка на воде или молоке — сварите, приготовьте в микроволновке или залейте кипятком.',
     equipment: [
       {
-        anyOf: ['stove_gas', 'stove_electric', 'microwave', 'kettle'],
+        anyOf: [
+          'stove_gas',
+          'stove_electric',
+          'microwave',
+          'kettle',
+          'stovetop_kettle',
+        ],
         label: 'Плита, микроволновка или чайник',
       },
     ],
@@ -889,7 +897,13 @@ export const RECIPES = [
     description: 'Тёплый сладкий кускус, который достаточно залить кипятком.',
     equipment: [
       {
-        anyOf: ['kettle', 'stove_gas', 'stove_electric', 'microwave'],
+        anyOf: [
+          'kettle',
+          'stovetop_kettle',
+          'stove_gas',
+          'stove_electric',
+          'microwave',
+        ],
         label: 'Чайник, плита или микроволновка',
       },
     ],
@@ -1050,7 +1064,13 @@ export const RECIPES = [
     description: 'Быстрый горячий суп из запаса — достаточно кипятка.',
     equipment: [
       {
-        anyOf: ['kettle', 'stove_gas', 'stove_electric', 'microwave'],
+        anyOf: [
+          'kettle',
+          'stovetop_kettle',
+          'stove_gas',
+          'stove_electric',
+          'microwave',
+        ],
         label: 'Чайник, плита или микроволновка',
       },
     ],
@@ -1072,6 +1092,21 @@ export const RECIPES = [
     tags: ['чайник', 'запас', 'быстро'],
   },
 ];
+
+/**
+ * Дополняем рецепты КБЖУ, весом порции, условиями хранения и картинкой.
+ * Если данных нет, остаются безопасные значения по умолчанию.
+ */
+export const RECIPES = BASE_RECIPES.map((recipe) => {
+  const extra = RECIPE_INFO[recipe.id] ?? {};
+  return {
+    ...recipe,
+    nutritionPer100g: extra.nutritionPer100g ?? null,
+    portionWeight: extra.portionWeight ?? null,
+    storage: extra.storage || 'Храните готовое блюдо в холодильнике не дольше 2 суток.',
+    image: extra.image || '',
+  };
+});
 
 export const RECIPE_BY_ID = Object.fromEntries(
   RECIPES.map((recipe) => [recipe.id, recipe]),

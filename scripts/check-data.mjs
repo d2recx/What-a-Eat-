@@ -11,16 +11,35 @@ import {
   INGREDIENTS,
   SELECTABLE_INGREDIENTS,
 } from '../js/data/ingredients.js';
-import { RECIPES, CATEGORY_META } from '../js/data/recipes.js';
+import {
+  RECIPES,
+  CATEGORY_META,
+  RECIPE_BY_ID,
+} from '../js/data/recipes.js';
 import {
   DEFAULT_UTILITIES,
+  applianceAvailability,
+  getAvailableAppliances,
   getWaterSource,
 } from '../js/core/constraints.js';
-import { matchRecipes } from '../js/core/matcher.js';
+import {
+  analyzeRecipe,
+  findCoveringProduct,
+  matchRecipes,
+} from '../js/core/matcher.js';
+import { nutritionPer100, nutritionPerPortion } from '../js/core/nutrition.js';
+import {
+  buildProxyUrl,
+  matchImportedIngredient,
+  parseIngredientLine,
+  parseRecipeFromHtml,
+  parseRecipeText,
+} from '../js/core/recipe-import.js';
 import { normalize, matchesQuery, matchScore } from '../js/core/search.js';
 import {
   DEFAULT_STATE,
   LEGACY_STORAGE_KEY,
+  PREVIOUS_STORAGE_KEY,
   STORAGE_KEY,
   loadState,
   sanitizeState,
@@ -60,6 +79,7 @@ function makeState({
     products,
     customProducts,
     customRecipes,
+    settings: { proxyUrl: '' },
   };
 }
 
@@ -142,6 +162,50 @@ check('каталог: базовая кладовка, запас и замен
   );
 });
 
+check('каталог: 137 продуктов, куриные части и покрытие provides', () => {
+  assert.equal(INGREDIENTS.length, 137);
+  for (const id of ['chicken_wings', 'chicken_drumstick', 'chicken_leg']) {
+    assert.equal(INGREDIENT_BY_ID[id]?.category, 'protein', `${id}: категория`);
+  }
+
+  assert.deepEqual(INGREDIENT_BY_ID.chicken_leg.provides, [
+    'chicken_thigh',
+    'chicken_drumstick',
+  ]);
+  for (const id of [
+    'chicken_fillet',
+    'chicken_thigh',
+    'chicken_wings',
+    'chicken_drumstick',
+  ]) {
+    assert.ok(
+      INGREDIENT_BY_ID.chicken_whole.provides.includes(id),
+      `целая курица должна закрывать ${id}`,
+    );
+  }
+});
+
+check('каталог: КБЖУ, описание и хранение у всех продуктов', () => {
+  for (const ingredient of INGREDIENTS) {
+    const nutrition = ingredient.nutrition;
+    assert.ok(nutrition, `${ingredient.id}: нет КБЖУ`);
+    for (const key of ['kcal', 'protein', 'fat', 'carbs']) {
+      assert.ok(
+        Number.isFinite(nutrition[key]) && nutrition[key] >= 0,
+        `${ingredient.id}: некорректное ${key}`,
+      );
+    }
+    assert.ok(ingredient.description?.length > 10, `${ingredient.id}: описание`);
+    assert.ok(ingredient.storage?.length > 5, `${ingredient.id}: хранение`);
+
+    const per100 = nutritionPer100(ingredient);
+    assert.ok(
+      per100 && Number.isFinite(per100.kcal),
+      `${ingredient.id}: КБЖУ не читается карточкой продукта`,
+    );
+  }
+});
+
 check('поиск: нормализация, ё, синонимы, теги и категории', () => {
   assert.equal(normalize('  Помидоры, ТОМАТЫ!  '), 'помидоры томаты');
   assert.equal(normalize('свёкла'), 'свекла');
@@ -199,6 +263,16 @@ check('рецепты: 35 блюд, продукты, приборы и шаги
         assert.ok(APPLIANCE_BY_ID[id], `${recipe.id}: неизвестный прибор ${id}`);
       }
     }
+
+    assert.ok(recipe.nutritionPer100g, `${recipe.id}: нет КБЖУ`);
+    for (const key of ['kcal', 'protein', 'fat', 'carbs']) {
+      assert.ok(
+        Number.isFinite(recipe.nutritionPer100g[key]),
+        `${recipe.id}: некорректное ${key}`,
+      );
+    }
+    assert.ok(recipe.portionWeight > 0, `${recipe.id}: вес порции`);
+    assert.ok(recipe.storage?.length > 5, `${recipe.id}: хранение`);
   }
 
   const used = new Set(
@@ -212,6 +286,51 @@ check('рецепты: 35 блюд, продукты, приборы и шаги
 
   assert.ok(WATER_RECIPES.length > 10, 'должны быть блюда с водой');
   assert.ok(NO_EQUIPMENT_RECIPES.length >= 6, 'должны быть блюда без приборов');
+});
+
+check('обычный чайник работает только при выбранной и работающей плите', () => {
+  const utilities = { ...DEFAULT_UTILITIES };
+
+  assert.equal(
+    applianceAvailability('stovetop_kettle', utilities, [
+      'stove_gas',
+      'stovetop_kettle',
+    ]).available,
+    true,
+  );
+  assert.equal(
+    applianceAvailability('stovetop_kettle', utilities, [
+      'stove_electric',
+      'stovetop_kettle',
+    ]).available,
+    true,
+  );
+
+  const withoutStove = applianceAvailability('stovetop_kettle', utilities, [
+    'microwave',
+  ]);
+  assert.equal(withoutStove.available, false);
+  assert.match(withoutStove.reason, /плита/i);
+
+  const noGas = applianceAvailability(
+    'stovetop_kettle',
+    { ...utilities, gas: false },
+    ['stove_gas'],
+  );
+  assert.equal(noGas.available, false);
+
+  for (const recipeId of [
+    'oatmeal_banana',
+    'couscous_apple',
+    'instant_noodle_soup',
+  ]) {
+    assert.ok(
+      RECIPE_BY_ID[recipeId].equipment.some((group) =>
+        group.anyOf.includes('stovetop_kettle'),
+      ),
+      `${recipeId}: обычный чайник не добавлен`,
+    );
+  }
 });
 
 console.log('\nСценарии подбора');
@@ -374,6 +493,51 @@ check('сортировка: готовые по времени, «почти» 
   assert.deepEqual(counts, [...counts].sort((a, b) => a - b));
 });
 
+check('целая курица закрывает филе, бёдра, крылья и голени', () => {
+  const selected = new Set(['chicken_whole']);
+  assert.equal(
+    findCoveringProduct('chicken_fillet', selected, INGREDIENT_BY_ID)?.id,
+    'chicken_whole',
+  );
+  assert.equal(
+    findCoveringProduct('chicken_drumstick', selected, INGREDIENT_BY_ID)?.id,
+    'chicken_whole',
+  );
+  assert.equal(
+    findCoveringProduct('turkey_fillet', selected, INGREDIENT_BY_ID),
+    null,
+  );
+
+  const state = makeState({
+    appliances: ['stove_gas', 'microwave'],
+    products: ['chicken_whole', 'potato', 'carrot', 'onion'],
+  });
+  const analysis = analyzeRecipe(
+    RECIPE_BY_ID.chicken_soup,
+    state,
+    getAvailableAppliances(state),
+  );
+  const fillet = analysis.have.find((item) => item.id === 'chicken_fillet');
+  assert.equal(fillet?.coveredBy?.id, 'chicken_whole');
+  assert.ok(!analysis.missing.some((item) => item.id === 'chicken_fillet'));
+});
+
+check('КБЖУ считается на одну порцию', () => {
+  const portion = nutritionPerPortion(RECIPE_BY_ID.yogurt_bowl);
+  assert.equal(portion.weight, 360);
+  assert.ok(portion.kcal > 0);
+  assert.ok(portion.protein >= 0 && portion.fat >= 0 && portion.carbs >= 0);
+
+  assert.equal(
+    nutritionPerPortion({ ...RECIPE_BY_ID.yogurt_bowl, nutritionPer100g: null }),
+    null,
+  );
+  assert.equal(
+    nutritionPerPortion({ ...RECIPE_BY_ID.yogurt_bowl, portionWeight: null }),
+    null,
+  );
+});
+
 console.log('\nСвои продукты и блюда');
 
 const customProduct = {
@@ -496,6 +660,101 @@ check('свой продукт-запас заменяет воду для св�
   assert.ok(result.ready.some((item) => item.recipe.id === waterRecipe.id));
 });
 
+console.log('\nИмпорт рецептов');
+
+check('импорт: строка ингредиента и поиск продукта', () => {
+  const parsed = parseIngredientLine('200 г муки');
+  assert.equal(parsed.amount, '200 г');
+  assert.equal(parsed.name, 'муки');
+
+  const spoons = parseIngredientLine('2 ст. л. сахара');
+  assert.equal(spoons.amount, '2 ст. л.');
+  assert.equal(spoons.name, 'сахара');
+
+  assert.equal(parseIngredientLine('соль по вкусу').amount, 'по вкусу');
+  assert.equal(matchImportedIngredient('куриная грудка')?.id, 'chicken_fillet');
+  assert.equal(matchImportedIngredient('помидоры')?.id, 'tomato');
+  assert.equal(matchImportedIngredient('несуществующий продукт'), null);
+});
+
+check('импорт: простой текст с ингредиентами и шагами', () => {
+  const draft = parseRecipeText(`Сырный суп
+Быстрый суп на ужин.
+На 2 порции, 30 минут.
+
+Ингредиенты:
+- 200 г муки
+- 2 яйца
+- 100 г несуществующего продукта
+
+Приготовление:
+1. Смешайте продукты.
+2. Варите 15 минут.`);
+
+  assert.equal(draft.title, 'Сырный суп');
+  assert.equal(draft.servings, 2);
+  assert.equal(draft.time, 30);
+  assert.equal(draft.steps.length, 2);
+  assert.ok(draft.ingredients.some((item) => item.id === 'flour'));
+  assert.ok(draft.ingredients.some((item) => item.id === 'eggs'));
+  assert.equal(draft.unmatched.length, 1);
+  assert.match(draft.unmatched[0].rawName, /несуществующ/);
+  assert.ok(draft.needsWater);
+});
+
+check('импорт: JSON-LD из HTML', () => {
+  const html = `<html><head><script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "Recipe",
+      "name": "Овсянка с бананом",
+      "description": "Простой завтрак",
+      "totalTime": "PT15M",
+      "recipeYield": "2 порции",
+      "recipeIngredient": ["60 г овсяных хлопьев", "1 банан", "200 мл молока"],
+      "recipeInstructions": [
+        {"@type": "HowToStep", "text": "Смешайте хлопья и молоко."},
+        {"@type": "HowToStep", "text": "Варите 5 минут, добавьте банан."}
+      ]
+    }
+  </script></head></html>`;
+
+  const draft = parseRecipeFromHtml(html, 'https://example.com/recipe');
+  assert.equal(draft.title, 'Овсянка с бананом');
+  assert.equal(draft.time, 15);
+  assert.equal(draft.servings, 2);
+  assert.equal(draft.steps.length, 2);
+  assert.equal(draft.sourceUrl, 'https://example.com/recipe');
+  assert.equal(draft.ingredients.length, 3);
+
+  assert.throws(
+    () => parseRecipeFromHtml('<html><body>без разметки</body></html>'),
+    /JSON-LD/,
+  );
+});
+
+check('импорт: прокси обязателен и собирается из шаблона', () => {
+  assert.throws(() => buildProxyUrl('https://example.com/r', ''), /прокси/);
+  assert.throws(() => buildProxyUrl('ftp://example.com/r', 'https://p.example'), /http/);
+
+  assert.equal(
+    buildProxyUrl(
+      'https://example.com/r?a=1',
+      'https://proxy.example/?url={url}',
+    ),
+    'https://proxy.example/?url=https%3A%2F%2Fexample.com%2Fr%3Fa%3D1',
+  );
+
+  const generated = buildProxyUrl(
+    'https://example.com/r',
+    'https://proxy.example/fetch',
+  );
+  assert.equal(
+    generated,
+    'https://proxy.example/fetch?url=https%3A%2F%2Fexample.com%2Fr',
+  );
+});
+
 console.log('\nХранение и резервные копии');
 
 check('sanitizeState отбрасывает мусор и сохраняет корректные данные', () => {
@@ -531,7 +790,7 @@ check('sanitizeState отбрасывает мусор и сохраняет к�
   assert.equal(state.utilities.water, false);
 });
 
-check('localStorage v2 и миграция из v1', () => {
+check('localStorage v3, миграция из v2 и v1, настройки прокси', () => {
   const store = new Map();
   const localStorageMock = {
     getItem: (key) => (store.has(key) ? store.get(key) : null),
@@ -570,6 +829,27 @@ check('localStorage v2 и миграция из v1', () => {
     assert.deepEqual(migrated.appliances, ['microwave']);
     assert.deepEqual(migrated.products, ['eggs']);
     assert.deepEqual(migrated.customProducts, []);
+
+    store.delete(LEGACY_STORAGE_KEY);
+    store.set(
+      PREVIOUS_STORAGE_KEY,
+      JSON.stringify({
+        utilities: { water: true, gas: false, ignition: true, electricity: true },
+        appliances: ['stove_electric'],
+        products: ['tomato'],
+        settings: { proxyUrl: 'https://proxy.example/?url={url}' },
+      }),
+    );
+    const migratedV2 = loadState();
+    assert.deepEqual(migratedV2.appliances, ['stove_electric']);
+    assert.deepEqual(migratedV2.products, ['tomato']);
+    assert.equal(
+      migratedV2.settings.proxyUrl,
+      'https://proxy.example/?url={url}',
+    );
+
+    const unsafe = sanitizeState({ settings: { proxyUrl: 'javascript:alert(1)' } });
+    assert.equal(unsafe.settings.proxyUrl, '');
 
     store.set(STORAGE_KEY, '{битый json');
     assert.deepEqual(loadState(), DEFAULT_STATE);
@@ -654,8 +934,13 @@ check('все PWA-файлы и иконки на месте', () => {
 
 check('service worker кэширует все ES-модули приложения', () => {
   const sw = read('sw.js');
-  assert.match(sw, /const CACHE_NAME = 'what-to-eat-v\d+'/);
+  assert.match(sw, /const CACHE_NAME = 'what-to-eat-v5'/);
+  assert.match(sw, /const IMAGE_CACHE = 'what-to-eat-images-v1'/);
   assert.match(sw, /Promise\.allSettled/);
+  assert.match(sw, /request\.destination === 'image'/);
+
+  const pkg = JSON.parse(read('package.json'));
+  assert.equal(pkg.version, '3.0.0');
 
   const modules = [];
   const walk = (directory) => {
@@ -699,9 +984,12 @@ check('index.html содержит все id, которые ищут модул
     'addProductBtn',
     'manageProductsBtn',
     'categoryTabs',
+    'catalogCrumb',
     'productGrid',
     'productEmpty',
     'showResultsBtn',
+    'productDialog',
+    'productDialogContent',
     'resultsSummary',
     'conditionChips',
     'resultsContent',

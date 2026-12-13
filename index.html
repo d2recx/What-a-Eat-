@@ -304,7 +304,7 @@
         <div class="panel-head">
           <span class="eyebrow">Шаг 3 из 3</span>
           <h2 id="step3Title">Что есть в холодильнике?</h2>
-          <p>Отметьте продукты, которые есть сейчас. Необязательно выбирать всё — ищите по названию.</p>
+          <p>Выберите категорию или найдите продукт по названию. Карточка с «i» расскажет о КБЖУ и хранении.</p>
         </div>
 
         <div class="product-toolbar">
@@ -336,7 +336,9 @@
           </button>
         </div>
 
-        <div class="category-scroll" id="categoryTabs" role="tablist" aria-label="Категории продуктов"></div>
+        <div class="catalog-crumb" id="catalogCrumb" hidden></div>
+
+        <div class="catalog-categories" id="categoryTabs" aria-label="Категории продуктов"></div>
 
         <div class="product-grid" id="productGrid"></div>
         <div class="empty-inline" id="productEmpty" hidden>
@@ -399,6 +401,10 @@
 
   <dialog class="recipe-dialog" id="recipeDialog" aria-labelledby="recipeDialogTitle">
     <div class="recipe-dialog-inner" id="recipeDialogContent"></div>
+  </dialog>
+
+  <dialog class="product-dialog" id="productDialog" aria-labelledby="productDialogTitle">
+    <div class="product-dialog-content" id="productDialogContent"></div>
   </dialog>
 
   <dialog class="app-dialog" id="appDialog" aria-labelledby="appDialogTitle">

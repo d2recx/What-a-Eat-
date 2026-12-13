@@ -8,6 +8,10 @@ import {
 } from './ui/steps.js';
 import { renderResults } from './ui/results.js';
 import { initRecipeDialog, openRecipeDialog } from './ui/dialog.js';
+import {
+  initProductDialog,
+  openProductDialog,
+} from './ui/product-dialog.js';
 import { initManage } from './ui/manage.js';
 import { initPwa } from './ui/pwa.js';
 import { showToast } from './ui/toast.js';
@@ -19,6 +23,7 @@ const ui = {
   step: '1',
   productQuery: '',
   productCategory: 'all',
+  productVariants: {},
 };
 
 let currentMatch = matchRecipes(getState());
@@ -144,6 +149,7 @@ function initProductEvents() {
   $('#clearSearch').addEventListener('click', () => {
     searchInput.value = '';
     ui.productQuery = '';
+    ui.productCategory = 'all';
     refreshProducts();
     searchInput.focus();
   });
@@ -158,13 +164,55 @@ function initProductEvents() {
     refreshProducts();
   });
 
+  $('#catalogCrumb').addEventListener('click', (event) => {
+    if (!event.target.closest('[data-category-back]')) return;
+
+    ui.productCategory = 'all';
+    ui.productQuery = '';
+    searchInput.value = '';
+    refreshProducts();
+  });
+
   $('#productGrid').addEventListener('click', (event) => {
-    const chip = event.target.closest('[data-product]');
-    if (!chip) return;
-    toggleProduct(chip.dataset.product);
+    const info = event.target.closest('[data-info-product]');
+    if (info) {
+      openProductDialog(info.dataset.infoProduct, getState(), ui);
+      return;
+    }
+
+    const card = event.target.closest('[data-product]');
+    if (!card) return;
+    toggleProduct(card.dataset.product);
   });
 
   $('#showResultsBtn').addEventListener('click', () => goTo('results'));
+
+  document.addEventListener('product-info', (event) => {
+    const id = event.detail?.id;
+    if (id) openProductDialog(id, getState(), ui);
+  });
+
+  document.addEventListener('product-toggle', (event) => {
+    const id = event.detail?.id;
+    if (!id) return;
+
+    const wasSelected = getState().products.includes(id);
+    toggleProduct(id);
+    showToast(wasSelected ? 'Продукт убран из выбора' : 'Продукт добавлен в выбор');
+  });
+
+  document.addEventListener('product-variant', (event) => {
+    const { id, variant } = event.detail ?? {};
+    if (!id) return;
+    ui.productVariants[id] = variant;
+    refreshProducts();
+  });
+
+  document.addEventListener('error', (event) => {
+    if (event.target.matches?.('img[data-media-image]')) {
+      event.target.remove();
+    }
+  }, true);
 }
 
 function initNavigation() {
@@ -202,6 +250,7 @@ function initNavigation() {
   $('#resetBtn').addEventListener('click', () => {
     ui.productQuery = '';
     ui.productCategory = 'all';
+    ui.productVariants = {};
     $('#productSearch').value = '';
     resetSelection();
     goTo('1');
@@ -215,6 +264,7 @@ function init() {
   initProductEvents();
   initNavigation();
   initRecipeDialog();
+  initProductDialog();
   initManage();
   initPwa();
 

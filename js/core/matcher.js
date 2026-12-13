@@ -44,6 +44,20 @@ function toIngredientEntry(ingredient, ingredientById) {
 }
 
 /**
+ * Ищет выбранный продукт, который закрывает нужный ингредиент.
+ * Например, целая курица закрывает грудку, бёдра, крылья и голени.
+ */
+export function findCoveringProduct(ingredientId, selectedProducts, ingredientById) {
+  for (const productId of selectedProducts) {
+    const product = ingredientById[productId];
+    if (Array.isArray(product?.provides) && product.provides.includes(ingredientId)) {
+      return product;
+    }
+  }
+  return null;
+}
+
+/**
  * Разбор одного рецепта: что есть, чего не хватает, хватает ли приборов,
  * воды, газа и электричества.
  */
@@ -68,7 +82,16 @@ export function analyzeRecipe(
     } else if (isPantry || selectedProducts.has(ingredient.id)) {
       have.push(entry);
     } else {
-      missing.push(entry);
+      const cover = findCoveringProduct(
+        ingredient.id,
+        selectedProducts,
+        ingredientById,
+      );
+      if (cover) {
+        have.push({ ...entry, coveredBy: cover });
+      } else {
+        missing.push(entry);
+      }
     }
   }
 

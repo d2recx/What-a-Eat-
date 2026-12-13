@@ -1,7 +1,7 @@
 import { sanitizeState } from './storage.js';
 
 export const BACKUP_FORMAT = 'what-to-eat-backup';
-export const BACKUP_VERSION = 2;
+export const BACKUP_VERSION = 3;
 
 export function createBackup(state) {
   return {
@@ -47,7 +47,8 @@ export function parseBackup(text) {
     raw.appliances ||
     raw.products ||
     raw.customProducts ||
-    raw.customRecipes;
+    raw.customRecipes ||
+    raw.settings;
 
   if (!hasStateFields) {
     throw new Error('В файле нет ни продуктов, ни блюд, ни настроек.');
