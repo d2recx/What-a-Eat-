@@ -3,7 +3,7 @@
  *
  * Модуль не ходит в интернет сам по себе: ссылку загружает браузер через
  * прокси, который пользователь указал в настройках. Публичные CORS-прокси
- * не используются.
+ * не используются. Весь ввод проходит через защитный слой import-guard.js.
  */
 
 import {
@@ -12,6 +12,29 @@ import {
   getIngredientCatalog,
 } from '../data/ingredients.js';
 import { normalize } from './search.js';
+import { estimateRecipeNutrition, nutritionPer100 } from './nutrition.js';
+import {
+  LIMITS,
+  assertLength,
+  buildProxyUrl,
+  cleanText,
+  fetchPageThroughProxy,
+  normalizeInputText,
+  parseServingWeight,
+  safeHttpUrl,
+  sanitizeNutrition,
+  stripHtml,
+} from './import-guard.js';
+import {
+  collectByType,
+  extractAuthor,
+  extractImage,
+  extractKeywords,
+  firstText,
+  parseJsonLdBlocks,
+} from './jsonld.js';
+
+export { buildProxyUrl } from './import-guard.js';
 
 const CATEGORY_EMOJI = {
   breakfast: '🥣',
@@ -49,12 +72,7 @@ function tokenStem(token) {
 }
 
 function cleanLine(value) {
-  return String(value ?? '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return cleanText(stripHtml(value), 1000);
 }
 
 function stripListMarker(line) {
@@ -106,7 +124,7 @@ export function parseIngredientLine(line) {
  * Сначала точное совпадение, затем совпадение по словам.
  */
 export function matchImportedIngredient(rawName, catalog = getIngredientCatalog()) {
-  const query = normalize(rawName);
+  const query = normalize(cleanText(rawName, LIMITS.name));
   if (!query) return null;
 
   const exact = catalog.find(
@@ -127,7 +145,10 @@ export function matchImportedIngredient(rawName, catalog = getIngredientCatalog(
     const haystack = normalize(
       [product.name, ...(product.aliases ?? []), ...(product.tags ?? [])].join(' '),
     );
-    const words = haystack.split(' ').map(tokenStem).filter(Boolean);
+    const words = haystack
+      .split(' ')
+      .map(tokenStem)
+      .filter((word) => word.length >= 2);
     let matched = 0;
     for (const token of queryTokens) {
       const stem = tokenStem(token);
@@ -143,7 +164,9 @@ export function matchImportedIngredient(rawName, catalog = getIngredientCatalog(
     if (!best || score > best.score) best = { product, score };
   }
 
-  return best && best.score >= 0.5 ? best.product : null;
+  const minScore =
+    queryTokens.length <= 1 ? 0.5 : queryTokens.length === 2 ? 1 : 0.66;
+  return best && best.score >= minScore ? best.product : null;
 }
 
 function parseDuration(value) {
@@ -171,49 +194,9 @@ function parseServings(value) {
   return Math.min(20, Math.max(1, number));
 }
 
-function collectRecipes(node, out = []) {
-  if (!node) return out;
-  if (Array.isArray(node)) {
-    for (const item of node) collectRecipes(item, out);
-    return out;
-  }
-  if (typeof node !== 'object') return out;
-
-  const type = node['@type'];
-  const isRecipe = Array.isArray(type) ? type.includes('Recipe') : type === 'Recipe';
-  if (isRecipe) out.push(node);
-  else {
-    for (const value of Object.values(node)) {
-      if (value && typeof value === 'object') collectRecipes(value, out);
-    }
-  }
-  return out;
-}
-
-function parseJsonLdBlocks(html) {
-  const blocks = [];
-  const scriptRe =
-    /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
-  let match;
-
-  while ((match = scriptRe.exec(html))) blocks.push(match[1]);
-
-  const trimmed = html.trim();
-  if (!blocks.length && /^[[{]/.test(trimmed)) blocks.push(trimmed);
-
-  const objects = [];
-  for (const block of blocks) {
-    try {
-      objects.push(JSON.parse(block.trim()));
-    } catch {
-      // Некорректный JSON-LD пропускаем: в странице может быть несколько блоков.
-    }
-  }
-  return objects;
-}
-
 function flattenSteps(value, out = []) {
-  if (!value) return out;
+  if (!value || out.length >= LIMITS.steps) return out;
+
   if (typeof value === 'string') {
     const cleaned = cleanLine(value);
     if (cleaned) {
@@ -226,24 +209,47 @@ function flattenSteps(value, out = []) {
     }
     return out;
   }
+
   if (Array.isArray(value)) {
-    for (const item of value) flattenSteps(item, out);
+    for (const item of value) {
+      if (out.length >= LIMITS.steps) break;
+      flattenSteps(item, out);
+    }
     return out;
   }
+
   if (typeof value === 'object') {
     if (value.text) flattenSteps(value.text, out);
     else if (value.name) flattenSteps(value.name, out);
     else if (value.itemListElement) flattenSteps(value.itemListElement, out);
   }
+
   return out;
 }
 
-function extractImage(value) {
-  if (!value) return '';
-  if (typeof value === 'string') return value;
-  if (Array.isArray(value)) return extractImage(value[0]);
-  if (typeof value === 'object') return extractImage(value.url ?? value.contentUrl);
-  return '';
+function extractNutrition(recipe) {
+  const raw = Array.isArray(recipe.nutrition)
+    ? recipe.nutrition[0]
+    : recipe.nutrition;
+
+  if (!raw || typeof raw !== 'object') return null;
+
+  const perServing = sanitizeNutrition(
+    {
+      kcal: raw.calories ?? raw.energy,
+      protein: raw.proteinContent,
+      fat: raw.fatContent,
+      carbs: raw.carbohydrateContent,
+    },
+    { perServing: true },
+  );
+
+  if (!perServing) return null;
+
+  return {
+    perServing,
+    servingWeight: parseServingWeight(raw.servingSize),
+  };
 }
 
 function guessCategory(text) {
@@ -301,19 +307,50 @@ function guessEquipment(text, needsWater) {
   return groups;
 }
 
+function sourceHost(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./i, '');
+  } catch {
+    return '';
+  }
+}
+
+function per100FromServing(perServing, weight) {
+  if (!perServing || !weight || weight <= 0) return null;
+
+  const result = {};
+  for (const nutrient of ['kcal', 'protein', 'fat', 'carbs']) {
+    const value = Number(perServing[nutrient]);
+    if (!Number.isFinite(value)) {
+      result[nutrient] = null;
+      continue;
+    }
+    result[nutrient] =
+      nutrient === 'kcal'
+        ? Math.round((value / weight) * 100)
+        : Math.round(((value / weight) * 100) * 10) / 10;
+  }
+
+  return sanitizeNutrition(result);
+}
+
 function buildDraft(source, catalog) {
-  const title = cleanLine(source.title) || 'Импортированное блюдо';
+  const title = cleanText(source.title, LIMITS.title) || 'Импортированное блюдо';
   const description =
-    cleanLine(source.description) ||
+    cleanText(source.description, LIMITS.description) ||
     'Рецепт, импортированный из интернета. Проверьте продукты и шаги.';
   const textForGuessing = [
     title,
     description,
-    ...(source.ingredients ?? []).map((item) => item.name ?? item.raw ?? ''),
+    ...(source.ingredients ?? []).map((item) => item?.name ?? item?.rawName ?? item?.raw ?? ''),
     ...(source.steps ?? []),
-  ].join(' ');
+  ]
+    .join(' ')
+    .slice(0, 10_000);
 
-  const category = source.category ?? guessCategory(textForGuessing);
+  const category = CATEGORY_BY_ID[source.category]
+    ? source.category
+    : guessCategory(textForGuessing);
   const needsWater =
     source.needsWater ??
     /(варить|варите|кипят|завар|суп|паст|макарон|рис|греч|круп|тесто)/.test(
@@ -323,21 +360,28 @@ function buildDraft(source, catalog) {
   const parsedIngredients = [];
   const seenMatched = new Set();
   const seenRaw = new Set();
+  const ingredientSource = Array.isArray(source.ingredients)
+    ? source.ingredients.slice(0, LIMITS.ingredients)
+    : [];
 
-  for (const item of source.ingredients ?? []) {
+  for (const item of ingredientSource) {
     const parsed =
       typeof item === 'string' ? parseIngredientLine(item) : item;
     if (!parsed) continue;
 
-    const product = matchImportedIngredient(parsed.name, catalog);
-    const rawName = cleanLine(parsed.name);
+    const rawName = cleanText(parsed.name ?? parsed.rawName ?? parsed.raw, LIMITS.name);
+    if (!rawName) continue;
+
+    const product =
+      (parsed.id && catalog.find((entry) => entry.id === parsed.id)) ||
+      matchImportedIngredient(rawName, catalog);
 
     if (product) {
       if (seenMatched.has(product.id)) continue;
       seenMatched.add(product.id);
       parsedIngredients.push({
         id: product.id,
-        amount: parsed.amount || 'по вкусу',
+        amount: cleanText(parsed.amount, LIMITS.amount) || 'по вкусу',
         rawName,
         matchedName: product.name,
       });
@@ -347,21 +391,72 @@ function buildDraft(source, catalog) {
       seenRaw.add(key);
       parsedIngredients.push({
         id: null,
-        amount: parsed.amount || 'по вкусу',
+        amount: cleanText(parsed.amount, LIMITS.amount) || 'по вкусу',
         rawName,
         matchedName: '',
       });
     }
   }
 
-  const steps = (source.steps ?? []).map(cleanLine).filter(Boolean);
+  const steps = (source.steps ?? [])
+    .map(cleanLine)
+    .filter(Boolean)
+    .slice(0, LIMITS.steps);
+
+  const servings = parseServings(source.servings);
+  const providedServing =
+    sanitizeNutrition(
+      source.nutritionPerServing ?? source.nutrition?.perServing,
+      { perServing: true },
+    ) ?? null;
+  const providedWeight = (() => {
+    const value = Number(source.portionWeight ?? source.nutrition?.servingWeight);
+    if (Number.isFinite(value) && value > 0) return value;
+    return parseServingWeight(source.portionWeight ?? source.nutrition?.servingWeight);
+  })();
+
+  let nutritionPerServing = providedServing;
+  let nutritionPer100g = sanitizeNutrition(
+    source.nutritionPer100g ?? source.nutrition?.per100g,
+  );
+  let portionWeight = providedWeight;
+  let nutritionSource = providedServing
+    ? source.nutritionSource ?? 'manual'
+    : source.nutritionSource ?? '';
+  let nutritionNote = '';
+
+  if (nutritionPerServing && portionWeight) {
+    nutritionPer100g = nutritionPer100g ?? per100FromServing(nutritionPerServing, portionWeight);
+    nutritionNote = 'КБЖУ пересчитано из данных сайта.';
+  } else if (nutritionPerServing) {
+    nutritionNote = 'КБЖУ указано на порцию; вес порции неизвестен.';
+  }
+
+  if (!nutritionPerServing && !nutritionPer100g) {
+    const estimate = estimateRecipeNutrition(parsedIngredients, catalog, servings);
+    if (estimate) {
+      nutritionPerServing = estimate.perServing;
+      nutritionPer100g = estimate.per100g;
+      portionWeight = estimate.portionWeight;
+      nutritionSource = 'estimated';
+      nutritionNote = estimate.incomplete
+        ? 'Примерная оценка: не для всех продуктов известен вес.'
+        : 'Примерная оценка по ингредиентам.';
+    }
+  }
+
+  const image = safeHttpUrl(source.image, { image: true, maxLength: LIMITS.imageUrl });
+  const sourceUrl = safeHttpUrl(source.sourceUrl, { maxLength: LIMITS.url });
+  const keywords = extractKeywords(source.keywords, 8);
+  const author = cleanText(source.author, LIMITS.author);
+  const cuisine = cleanText(source.cuisine, LIMITS.cuisine);
 
   return {
     title,
     emoji: CATEGORY_EMOJI[category] ?? '🍽️',
     category,
-    time: Math.min(720, Math.max(1, source.time ?? 30)),
-    servings: source.servings ?? 2,
+    time: Math.min(720, Math.max(1, Number(source.time) || 30)),
+    servings,
     difficulty: 'easy',
     description,
     equipment: source.equipment ?? guessEquipment(textForGuessing, needsWater),
@@ -370,14 +465,22 @@ function buildDraft(source, catalog) {
     requiresElectricity: false,
     ingredients: parsedIngredients,
     steps,
-    tips: cleanLine(source.tips) || 'Проверьте количество продуктов и время готовки.',
-    tags: ['импорт'],
-    image: source.image ?? '',
-    sourceUrl: source.sourceUrl ?? '',
+    tips:
+      cleanText(source.tips, 500) ||
+      'Проверьте количество продуктов и время готовки.',
+    tags: [...new Set(['импорт', ...keywords])].slice(0, 8),
+    image,
+    sourceUrl,
+    sourceName: sourceHost(sourceUrl),
+    author,
+    cuisine,
     storage:
       'В холодильнике до 2 суток. Проверьте сроки для своих продуктов.',
-    nutritionPer100g: null,
-    portionWeight: null,
+    nutritionPer100g: nutritionPer100g ?? null,
+    nutritionPerServing: nutritionPerServing ?? null,
+    portionWeight: portionWeight ?? null,
+    nutritionSource: nutritionPerServing || nutritionPer100g ? nutritionSource || 'manual' : '',
+    nutritionNote,
     unmatched: parsedIngredients
       .filter((item) => !item.id)
       .map((item) => ({ rawName: item.rawName, amount: item.amount })),
@@ -385,10 +488,12 @@ function buildDraft(source, catalog) {
 }
 
 function draftFromLd(recipe, sourceUrl, catalog) {
-  const ingredients = (recipe.recipeIngredient ?? recipe.ingredients ?? []).map(
-    (item) => cleanLine(item),
-  );
+  const ingredients = (recipe.recipeIngredient ?? recipe.ingredients ?? [])
+    .slice(0, LIMITS.ingredients)
+    .map((item) => cleanLine(item));
+
   const steps = flattenSteps(recipe.recipeInstructions);
+  const nutrition = extractNutrition(recipe);
 
   return buildDraft(
     {
@@ -402,7 +507,12 @@ function draftFromLd(recipe, sourceUrl, catalog) {
       steps,
       image: extractImage(recipe.image),
       sourceUrl,
+      author: extractAuthor(recipe.author),
+      keywords: extractKeywords(recipe.keywords),
+      cuisine: recipe.recipeCuisine,
       tips: Array.isArray(recipe.notes) ? recipe.notes.join(' ') : recipe.notes,
+      nutrition,
+      nutritionSource: nutrition ? 'site' : '',
     },
     catalog,
   );
@@ -410,8 +520,9 @@ function draftFromLd(recipe, sourceUrl, catalog) {
 
 /** Разбирает HTML страницы и достаёт первый рецепт из JSON-LD. */
 export function parseRecipeFromHtml(html, sourceUrl = '') {
+  assertLength(html, LIMITS.html, 'Страница');
   const objects = parseJsonLdBlocks(String(html ?? ''));
-  const recipes = objects.flatMap((object) => collectRecipes(object));
+  const recipes = collectByType(objects, 'Recipe');
 
   if (!recipes.length) {
     throw new Error(
@@ -422,20 +533,44 @@ export function parseRecipeFromHtml(html, sourceUrl = '') {
   return draftFromLd(recipes[0], sourceUrl, getIngredientCatalog());
 }
 
+function parseNutritionLine(line) {
+  const text = String(line ?? '')
+    .toLowerCase()
+    .replace(/ё/g, 'е');
+  if (!/(кбжу|калорийность|пищевая ценность|на порцию)/.test(text)) return null;
+  if (!/(ккал|kcal|белк|жир|углевод)/.test(text)) return null;
+
+  const kcal = text.match(/(\d+(?:[.,]\d+)?)\s*(?:ккал|kcal|калори[йя])/i);
+  const protein = text.match(/(?:белк[аи]?|белка)\s*[:—-]?\s*(\d+(?:[.,]\d+)?)/i);
+  const fat = text.match(/(?:жир[аы]?|жира)\s*[:—-]?\s*(\d+(?:[.,]\d+)?)/i);
+  const carbs = text.match(/(?:углевод[аы]?|углеводов)\s*[:—-]?\s*(\d+(?:[.,]\d+)?)/i);
+
+  return sanitizeNutrition(
+    {
+      kcal: kcal?.[1],
+      protein: protein?.[1],
+      fat: fat?.[1],
+      carbs: carbs?.[1],
+    },
+    { perServing: true },
+  );
+}
+
 /** Разбирает простой текст: название, ингредиенты, шаги. */
 export function parseRecipeText(text) {
-  const raw = String(text ?? '').trim();
+  assertLength(text, LIMITS.text, 'Текст рецепта');
+  const raw = normalizeInputText(text).trim();
   if (!raw) throw new Error('Вставьте текст рецепта.');
 
   if (/^[[{]/.test(raw)) {
     try {
       const parsed = JSON.parse(raw);
-      const recipes = collectRecipes(parsed);
+      const recipes = collectByType(parsed, 'Recipe');
       if (recipes.length) {
         return draftFromLd(recipes[0], '', getIngredientCatalog());
       }
 
-      // Черновик, сохранённый скриптом scrape-recipe.mjs.
+      // Черновик, сохранённый скриптом scrape-recipe.mjs или экспортом.
       if (
         parsed &&
         typeof parsed === 'object' &&
@@ -443,17 +578,18 @@ export function parseRecipeText(text) {
         Array.isArray(parsed.ingredients) &&
         Array.isArray(parsed.steps)
       ) {
-        return {
-          ...parsed,
-          unmatched:
-            parsed.unmatched ??
-            parsed.ingredients
-              .filter((item) => !item.id)
-              .map((item) => ({
-                rawName: item.rawName || item.name || '',
-                amount: item.amount || 'по вкусу',
-              })),
-        };
+        return buildDraft(
+          {
+            ...parsed,
+            nutrition: parsed.nutritionPerServing
+              ? {
+                  perServing: parsed.nutritionPerServing,
+                  servingWeight: parsed.portionWeight,
+                }
+              : null,
+          },
+          getIngredientCatalog(),
+        );
       }
     } catch {
       // Это не JSON — продолжаем разбирать как текст.
@@ -463,15 +599,22 @@ export function parseRecipeText(text) {
   const lines = raw
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .slice(0, 2000);
 
   let mode = 'head';
+  let textNutrition = null;
   const head = [];
   const ingredientLines = [];
   const stepLines = [];
 
   for (const line of lines) {
     const lower = normalize(line);
+    const parsedNutrition = parseNutritionLine(line);
+    if (parsedNutrition) {
+      textNutrition = parsedNutrition;
+      continue;
+    }
 
     if (/^(ингредиент|состав|продукты)/.test(lower)) {
       mode = 'ingredients';
@@ -516,6 +659,8 @@ export function parseRecipeText(text) {
       servings: servingsMatch ? Number(servingsMatch[1]) : 2,
       ingredients: ingredientLines.map(stripListMarker),
       steps: stepLines.map(stripListMarker),
+      nutrition: textNutrition ? { perServing: textNutrition, servingWeight: null } : null,
+      nutritionSource: textNutrition ? 'manual' : '',
     },
     getIngredientCatalog(),
   );
@@ -527,53 +672,10 @@ export function parseRecipeText(text) {
   return draft;
 }
 
-/** Собирает адрес запроса через прокси пользователя. */
-export function buildProxyUrl(targetUrl, proxyUrl) {
-  if (!/^https?:\/\//i.test(targetUrl)) {
-    throw new Error('Ссылка должна начинаться с http:// или https://');
-  }
-  if (!proxyUrl.trim()) {
-    throw new Error(
-      'Для импорта по ссылке укажите свой CORS-прокси в настройках. Публичные прокси мы не используем.',
-    );
-  }
-
-  if (proxyUrl.includes('{url}')) {
-    return proxyUrl.replaceAll('{url}', encodeURIComponent(targetUrl));
-  }
-
-  const url = new URL(proxyUrl);
-  url.searchParams.set('url', targetUrl);
-  return url.toString();
-}
-
 /** Загружает страницу через пользовательский прокси и разбирает JSON-LD. */
 export async function fetchRecipeFromUrl(targetUrl, proxyUrl) {
-  const requestUrl = buildProxyUrl(targetUrl, proxyUrl);
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20000);
-
-  try {
-    const response = await fetch(requestUrl, {
-      signal: controller.signal,
-      headers: { Accept: 'text/html,application/xhtml+xml' },
-    });
-
-    if (!response.ok) {
-      throw new Error(`Прокси ответил ошибкой ${response.status}.`);
-    }
-
-    const html = await response.text();
-    return parseRecipeFromHtml(html, targetUrl);
-  } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
-      throw new Error('Сайт не ответил за 20 секунд. Попробуйте ещё раз.');
-    }
-    throw error;
-  } finally {
-    clearTimeout(timer);
-  }
+  const html = await fetchPageThroughProxy(targetUrl, proxyUrl);
+  return parseRecipeFromHtml(html, targetUrl);
 }
 
 /** Проверяет, что в рецепте есть хотя бы один продукт и один шаг. */

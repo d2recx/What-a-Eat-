@@ -1,6 +1,11 @@
 import { CATEGORY_META } from '../data/recipes.js';
-import { macrosSummary, nutritionPerPortion } from '../core/nutrition.js';
-import { $, escapeHtml, formatTime, servingsLabel } from './dom.js';
+import {
+  macrosSummary,
+  nutritionPerPortion,
+  nutritionSourceLabel,
+} from '../core/nutrition.js';
+import { safeHttpUrl } from '../core/import-guard.js';
+import { $, escapeHtml, formatTime, imageMarkup, servingsLabel } from './dom.js';
 import { icon } from './icons.js';
 
 const DIFFICULTY_LABELS = {
@@ -88,16 +93,39 @@ function dialogMarkup(analysis) {
       ${
         portion
           ? `<div class="nutrition-table">
-               <div class="nutrition-row"><span>Калории</span><strong>${portion.kcal} ккал</strong></div>
-               <div class="nutrition-row"><span>Белки</span><strong>${portion.protein} г</strong></div>
-               <div class="nutrition-row"><span>Жиры</span><strong>${portion.fat} г</strong></div>
-               <div class="nutrition-row"><span>Углеводы</span><strong>${portion.carbs} г</strong></div>
+               <div class="nutrition-row"><span>Калории</span><strong>${nutritionValue(portion.kcal, 'ккал')}</strong></div>
+               <div class="nutrition-row"><span>Белки</span><strong>${nutritionValue(portion.protein, 'г')}</strong></div>
+               <div class="nutrition-row"><span>Жиры</span><strong>${nutritionValue(portion.fat, 'г')}</strong></div>
+               <div class="nutrition-row"><span>Углеводы</span><strong>${nutritionValue(portion.carbs, 'г')}</strong></div>
              </div>
-             <p class="nutrition-note">${escapeHtml(macrosSummary(portion))} · примерно ${portion.weight} г. Значения справочные.</p>`
+             <p class="nutrition-note">${escapeHtml(macrosSummary(portion))}${
+               portion.weight ? ` · примерно ${portion.weight} г` : ''
+             }. Значения справочные.${
+               recipe.nutritionNote ? ` ${escapeHtml(recipe.nutritionNote)}` : ''
+             }</p>
+             ${
+               nutritionSourceLabel(portion.source)
+                 ? `<p class="nutrition-note">${escapeHtml(nutritionSourceLabel(portion.source))}.</p>`
+                 : ''
+             }`
           : '<p class="product-dialog-text">КБЖУ для этого блюда пока не указаны.</p>'
       }
       <p class="dialog-storage">${icon('box')} <span>${escapeHtml(recipe.storage || 'Храните готовое блюдо в холодильнике не дольше 2 суток.')}</span></p>
     </section>`;
+
+  const sourceUrl = safeHttpUrl(recipe.sourceUrl, { maxLength: 1000 });
+  const sourceBlock = sourceUrl
+    ? `<p class="dialog-source">
+         ${icon('info')}
+         <span>
+           Источник:
+           <a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer nofollow" referrerpolicy="no-referrer">
+             ${escapeHtml(recipe.sourceName || recipe.author || 'страница рецепта')}
+           </a>
+           ${recipe.author && recipe.sourceName ? ` · автор: ${escapeHtml(recipe.author)}` : ''}
+         </span>
+       </p>`
+    : '';
 
   const missingBanner = missing.length
     ? `<div class="dialog-missing">
@@ -120,9 +148,11 @@ function dialogMarkup(analysis) {
       </button>
       <span class="dialog-emoji" aria-hidden="true">
         ${
-          recipe.image
-            ? `<img class="recipe-image" data-media-image src="${escapeHtml(recipe.image)}" alt="">`
-            : escapeHtml(recipe.emoji)
+          imageMarkup(recipe.image, {
+            className: 'recipe-image',
+            alt: '',
+            fallback: recipe.emoji,
+          }) || escapeHtml(recipe.emoji)
         }
       </span>
       <span class="eyebrow">${meta.label}${recipe.custom ? ' · своё блюдо' : ''}</span>
@@ -178,12 +208,15 @@ function dialogMarkup(analysis) {
             ? `<div class="dialog-tip">${icon('info')}<p>${escapeHtml(recipe.tips)}</p></div>`
             : ''
         }
+
+        ${sourceBlock}
       </div>
     </div>
 
     <footer class="dialog-footer">
       <span class="dialog-footer-note">${icon('info')} Количество продуктов можно менять по вкусу.</span>
       <div class="dialog-footer-actions">
+        <button type="button" class="btn btn-ghost btn-sm" data-share-recipe="${escapeHtml(recipe.id)}">${icon('upload')} Поделиться</button>
         ${
           recipe.custom
             ? `<button type="button" class="btn btn-ghost btn-sm" data-edit-recipe="${recipe.id}">${icon('edit')} Редактировать</button>`
@@ -239,6 +272,10 @@ function conditionsMarkup(analysis) {
   }
 
   return rows.join('');
+}
+
+function nutritionValue(value, unit) {
+  return value === null || value === undefined ? '—' : `${value} ${unit}`;
 }
 
 function ingredientRow(item, status) {

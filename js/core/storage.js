@@ -9,6 +9,7 @@ import { CATEGORY_META, RECIPE_BY_ID } from '../data/recipes.js';
 import { normalize } from './search.js';
 import { makeId } from './ids.js';
 import { DEFAULT_UTILITIES } from './constraints.js';
+import { safeHttpUrl } from './import-guard.js';
 
 export const STORAGE_KEY = 'what-to-eat:v3';
 export const PREVIOUS_STORAGE_KEY = 'what-to-eat:v2';
@@ -86,6 +87,20 @@ function sanitizeNutrition(raw) {
     protein: cleanNumber(raw.protein, 200),
     fat: cleanNumber(raw.fat, 200),
     carbs: cleanNumber(raw.carbs, 500),
+  };
+
+  if (Object.values(nutrition).every((value) => value === null)) return null;
+  return nutrition;
+}
+
+function sanitizeServingNutrition(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+
+  const nutrition = {
+    kcal: cleanNumber(raw.kcal, 5000),
+    protein: cleanNumber(raw.protein, 500),
+    fat: cleanNumber(raw.fat, 500),
+    carbs: cleanNumber(raw.carbs, 1000),
   };
 
   if (Object.values(nutrition).every((value) => value === null)) return null;
@@ -215,11 +230,20 @@ function sanitizeCustomProducts(raw) {
       ...(sanitizeNutrition(item.nutrition)
         ? { nutrition: sanitizeNutrition(item.nutrition) }
         : {}),
+      ...(cleanString(item.nutritionNote, 300)
+        ? { nutritionNote: cleanString(item.nutritionNote, 300) }
+        : {}),
       ...(cleanList(item.variants, 12, 60).length
         ? { variants: cleanList(item.variants, 12, 60) }
         : {}),
-      ...(cleanString(item.image, 500)
-        ? { image: cleanString(item.image, 500) }
+      ...(safeHttpUrl(item.image, { image: true, maxLength: 800 })
+        ? { image: safeHttpUrl(item.image, { image: true, maxLength: 800 }) }
+        : {}),
+      ...(safeHttpUrl(item.sourceUrl, { maxLength: 1000 })
+        ? { sourceUrl: safeHttpUrl(item.sourceUrl, { maxLength: 1000 }) }
+        : {}),
+      ...(cleanString(item.brand, 80)
+        ? { brand: cleanString(item.brand, 80) }
         : {}),
     });
   }
@@ -311,17 +335,39 @@ function sanitizeCustomRecipes(raw, ingredientById) {
       ...(sanitizeNutrition(item.nutritionPer100g)
         ? { nutritionPer100g: sanitizeNutrition(item.nutritionPer100g) }
         : {}),
+      ...(sanitizeServingNutrition(item.nutritionPerServing)
+        ? {
+            nutritionPerServing: sanitizeServingNutrition(
+              item.nutritionPerServing,
+            ),
+          }
+        : {}),
       ...(cleanNumber(item.portionWeight, 5000)
         ? { portionWeight: cleanNumber(item.portionWeight, 5000) }
+        : {}),
+      ...(['site', 'estimated', 'manual'].includes(item.nutritionSource)
+        ? { nutritionSource: item.nutritionSource }
+        : {}),
+      ...(cleanString(item.nutritionNote, 300)
+        ? { nutritionNote: cleanString(item.nutritionNote, 300) }
         : {}),
       ...(cleanString(item.storage, 300)
         ? { storage: cleanString(item.storage, 300) }
         : {}),
-      ...(cleanString(item.image, 500)
-        ? { image: cleanString(item.image, 500) }
+      ...(safeHttpUrl(item.image, { image: true, maxLength: 800 })
+        ? { image: safeHttpUrl(item.image, { image: true, maxLength: 800 }) }
         : {}),
-      ...(cleanString(item.sourceUrl, 500)
-        ? { sourceUrl: cleanString(item.sourceUrl, 500) }
+      ...(safeHttpUrl(item.sourceUrl, { maxLength: 1000 })
+        ? { sourceUrl: safeHttpUrl(item.sourceUrl, { maxLength: 1000 }) }
+        : {}),
+      ...(cleanString(item.sourceName, 120)
+        ? { sourceName: cleanString(item.sourceName, 120) }
+        : {}),
+      ...(cleanString(item.author, 120)
+        ? { author: cleanString(item.author, 120) }
+        : {}),
+      ...(cleanString(item.cuisine, 40)
+        ? { cuisine: cleanString(item.cuisine, 40) }
         : {}),
     });
   }

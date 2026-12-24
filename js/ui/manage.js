@@ -5,7 +5,7 @@ import {
   buildIngredientMap,
   getIngredientCatalog,
 } from '../data/ingredients.js';
-import { CATEGORY_META } from '../data/recipes.js';
+import { CATEGORY_META, RECIPES } from '../data/recipes.js';
 import {
   getState,
   replaceState,
@@ -13,20 +13,38 @@ import {
   setState,
 } from '../state.js';
 import { downloadBackup, parseBackup } from '../core/backup.js';
+import { formatSelectedProducts } from '../core/product-list.js';
 import { makeId } from '../core/ids.js';
 import {
   fetchRecipeFromUrl,
   parseRecipeText,
   validateImportedDraft,
 } from '../core/recipe-import.js';
+import {
+  PRODUCT_EXAMPLES,
+  fetchProductFromUrl,
+  parseProductListText,
+} from '../core/product-import.js';
+import {
+  createRecipeLink,
+  downloadRecipeFile,
+  importRecipeShare,
+  parseRecipeShare,
+  readRecipeShareFromLocation,
+} from '../core/share.js';
+import { cleanText, safeHttpUrl } from '../core/import-guard.js';
 import { normalize } from '../core/search.js';
-import { $, escapeHtml, formatTime } from './dom.js';
+import { $, escapeHtml, formatTime, imageMarkup } from './dom.js';
 import { icon } from './icons.js';
 import { showToast } from './toast.js';
 
 let dialog = null;
 let content = null;
 let importDraft = null;
+let productImportItems = null;
+let productImportWarnings = [];
+let sharedRecipeDraft = null;
+let sharedRecipeError = '';
 
 /* ---------- Инициализация ---------- */
 
@@ -55,6 +73,7 @@ export function initManage() {
   $('#manageProductsBtn')?.addEventListener('click', openProductManager);
   $('#myRecipesBtn')?.addEventListener('click', openRecipeManager);
   $('#dataBtn')?.addEventListener('click', openDataDialog);
+  $('#copyProductsBtn')?.addEventListener('click', openSelectedProductsText);
 
   document.addEventListener('click', (event) => {
     if (event.target.closest('[data-add-product]')) {
@@ -75,6 +94,13 @@ export function initManage() {
       return;
     }
 
+    const shareRecipe = event.target.closest('[data-share-recipe]');
+    if (shareRecipe) {
+      event.preventDefault();
+      openRecipeShare(shareRecipe.dataset.shareRecipe);
+      return;
+    }
+
     const editRecipe = event.target.closest('[data-edit-recipe]');
     if (editRecipe) {
       event.preventDefault();
@@ -83,6 +109,11 @@ export function initManage() {
       openRecipeForm(id);
     }
   });
+
+  window.addEventListener('hashchange', () => {
+    if (window.location.hash.includes('#recipe=')) handleIncomingRecipeShare();
+  });
+  window.setTimeout(() => handleIncomingRecipeShare(), 0);
 }
 
 function showDialog(markup) {
@@ -146,10 +177,12 @@ function openProductManager() {
       title: 'Свои продукты',
       subtitle:
         'Свои продукты сохраняются в браузере и участвуют в поиске и подборе блюд.',
-      action: button('Новый продукт', 'new-product', {
+      action: `${button('Импорт списка', 'import-products', {
+        iconName: 'download',
+      })}${button('Новый продукт', 'new-product', {
         variant: 'btn-primary',
         iconName: 'plus',
-      }),
+      })}`,
     })}
     <div class="app-dialog-body">
       ${catalogRows}
@@ -183,7 +216,7 @@ function productManageRow(product) {
     </li>`;
 }
 
-function openProductForm(id = '') {
+function openProductForm(id = '', draft = null) {
   const state = getState();
   const existing = state.customProducts.find((product) => product.id === id);
   const product = existing ?? {
@@ -195,7 +228,9 @@ function openProductForm(id = '') {
     tags: [],
     stock: false,
     waterSource: false,
+    ...(draft ?? {}),
   };
+  const isDraft = !existing && Boolean(draft);
 
   const categories = CATEGORIES.map(
     (category) => `
@@ -206,13 +241,16 @@ function openProductForm(id = '') {
 
   showDialog(`
     ${dialogHead({
-      eyebrow: existing ? 'Редактирование' : 'Новый продукт',
-      title: existing ? product.name : 'Свой продукт',
+      eyebrow: existing ? 'Редактирование' : isDraft ? 'Импорт продукта' : 'Новый продукт',
+      title: existing || isDraft ? product.name || 'Свой продукт' : 'Свой продукт',
       subtitle:
         'Название, категория и синонимы помогут найти продукт в общем каталоге.',
     })}
     <form class="app-form app-dialog-body" data-form="product" novalidate>
       <input type="hidden" name="id" value="${escapeHtml(product.id)}">
+      <input type="hidden" name="sourceUrl" value="${escapeHtml(product.sourceUrl ?? '')}">
+      <input type="hidden" name="nutritionNote" value="${escapeHtml(product.nutritionNote ?? '')}">
+      <input type="hidden" name="brand" value="${escapeHtml(product.brand ?? '')}">
 
       <div class="form-grid">
         <label class="field field--wide">
@@ -269,6 +307,18 @@ function openProductForm(id = '') {
         <span>Как хранить</span>
         <input name="storage" value="${escapeHtml(product.storage ?? '')}" maxlength="300" placeholder="Например: в холодильнике 3–5 дней">
       </label>
+
+      <label class="field">
+        <span>Ссылка на фото</span>
+        <input type="url" name="image" value="${escapeHtml(product.image ?? '')}" maxlength="800" placeholder="https://example.com/photo.jpg" autocomplete="off">
+        <small>Необязательно. Только https-ссылка. Если картинка не загрузится, останется эмодзи.</small>
+      </label>
+
+      ${
+        product.nutritionNote
+          ? `<p class="form-hint">${icon('info')} ${escapeHtml(product.nutritionNote)}</p>`
+          : ''
+      }
 
       <label class="field">
         <span>Варианты</span>
@@ -331,11 +381,14 @@ function openRecipeManager() {
       title: 'Свои блюда',
       subtitle:
         'Свои рецепты учитывают продукты, приборы, воду, газ и электричество.',
-      action: `${button('Новое блюдо', 'new-recipe', {
+      action: `${button('Импорт рецепта', 'import-recipe', {
+        iconName: 'download',
+      })}<label class="btn btn-ghost btn-sm file-button">
+        ${icon('upload')} Рецепт из файла
+        <input type="file" id="importRecipeFile" accept="application/json,.json" hidden>
+      </label>${button('Новое блюдо', 'new-recipe', {
         variant: 'btn-primary',
         iconName: 'plus',
-      })}${button('Импорт рецепта', 'import-recipe', {
-        iconName: 'download',
       })}`,
     })}
     <div class="app-dialog-body">
@@ -369,6 +422,7 @@ function recipeManageRow(recipe) {
         <small class="manage-conditions">${conditions ? `Условия: ${escapeHtml(conditions)}` : 'Дополнительные условия не заданы'}</small>
       </div>
       <div class="manage-actions">
+        ${button('Поделиться', 'share-recipe', { id: recipe.id, iconName: 'upload' })}
         ${button('Изменить', 'edit-recipe', { id: recipe.id, iconName: 'edit' })}
         ${button('Удалить', 'delete-recipe', { id: recipe.id, iconName: 'trash' })}
       </div>
@@ -502,6 +556,18 @@ function openRecipeForm(id = '') {
         <input name="storage" value="${escapeHtml(recipe.storage ?? '')}" maxlength="300" placeholder="Например: в холодильнике до 2 суток">
       </label>
 
+      <label class="field">
+        <span>Ссылка на фото</span>
+        <input type="url" name="image" value="${escapeHtml(recipe.image ?? '')}" maxlength="800" placeholder="https://example.com/photo.jpg" autocomplete="off">
+        <small>Необязательно. Только https-ссылка. Если картинка не загрузится, останется эмодзи.</small>
+      </label>
+
+      ${
+        recipe.nutritionPerServing
+          ? `<p class="form-hint">${icon('info')} В рецепте сохранено КБЖУ на порцию из импорта. Если заполните поля на 100 г, они станут основными.</p>`
+          : ''
+      }
+
       <div class="form-section">
         <div class="form-section-head">
           <h3>Ингредиенты</h3>
@@ -630,6 +696,8 @@ function handleSubmit(event) {
     saveRecipe(form);
   } else if (form.dataset.form === 'import-recipe') {
     saveImportedRecipe(form);
+  } else if (form.dataset.form === 'import-products') {
+    saveImportedProducts(form);
   }
 }
 
@@ -679,6 +747,10 @@ function saveProduct(form) {
   }
 
   const existing = state.customProducts.find((product) => product.id === id);
+  const image = safeHttpUrl(data.get('image'), { image: true, maxLength: 800 });
+  const sourceUrl = safeHttpUrl(data.get('sourceUrl'), { maxLength: 1000 });
+  const nutritionNote = cleanText(data.get('nutritionNote'), 300);
+  const brand = cleanText(data.get('brand'), 80);
   const product = {
     id: existing?.id ?? makeId('custom_product'),
     name,
@@ -694,6 +766,10 @@ function saveProduct(form) {
     ...(storage ? { storage } : {}),
     ...(variants.length ? { variants } : {}),
     ...(hasNutrition ? { nutrition } : {}),
+    ...(image ? { image } : {}),
+    ...(nutritionNote ? { nutritionNote } : {}),
+    ...(sourceUrl ? { sourceUrl } : {}),
+    ...(brand ? { brand } : {}),
   };
 
   setState((current) => {
@@ -791,9 +867,15 @@ function saveRecipe(form) {
   const hasNutrition = Object.values(nutrition).some((value) => value !== null);
   const portionWeight = numberOrNull(data.get('portionWeight'));
   const storage = cleanInput(data.get('storage'));
+  const image = safeHttpUrl(data.get('image'), { image: true, maxLength: 800 });
 
   const state = getState();
   const existing = state.customRecipes.find((recipe) => recipe.id === id);
+  const keptServingNutrition =
+    !hasNutrition && existing?.nutritionPerServing
+      ? existing.nutritionPerServing
+      : null;
+  const keptWeight = portionWeight ?? existing?.portionWeight ?? null;
   const recipe = {
     id: existing?.id ?? makeId('custom_recipe'),
     title,
@@ -819,11 +901,29 @@ function saveRecipe(form) {
     ingredients,
     steps,
     tips: cleanInput(data.get('tips')),
-    tags: ['своё'],
+    tags: [...new Set([...(existing?.tags ?? []), 'своё'])],
     custom: true,
     ...(hasNutrition ? { nutritionPer100g: nutrition } : {}),
-    ...(portionWeight ? { portionWeight } : {}),
+    ...(keptServingNutrition
+      ? { nutritionPerServing: keptServingNutrition }
+      : {}),
+    ...(keptWeight ? { portionWeight: keptWeight } : {}),
+    ...(hasNutrition
+      ? { nutritionSource: 'manual', nutritionNote: '' }
+      : existing?.nutritionSource
+        ? {
+            nutritionSource: existing.nutritionSource,
+            ...(existing.nutritionNote
+              ? { nutritionNote: existing.nutritionNote }
+              : {}),
+          }
+        : {}),
     ...(storage ? { storage } : {}),
+    ...(image ? { image } : {}),
+    ...(existing?.sourceUrl ? { sourceUrl: existing.sourceUrl } : {}),
+    ...(existing?.sourceName ? { sourceName: existing.sourceName } : {}),
+    ...(existing?.author ? { author: existing.author } : {}),
+    ...(existing?.cuisine ? { cuisine: existing.cuisine } : {}),
   };
 
   setState((current) => {
@@ -887,6 +987,289 @@ function removeRecipe(id) {
 
   showToast('Блюдо удалено');
   openRecipeManager();
+}
+
+/* ---------- Импорт продуктов ---------- */
+
+function openProductImport() {
+  productImportItems = null;
+  productImportWarnings = [];
+  const state = getState();
+
+  showDialog(`
+    ${dialogHead({
+      eyebrow: 'Импорт продуктов',
+      title: 'Добавить продукты списком',
+      subtitle:
+        'Вставьте список так, как удобно с телефона: строки, нумерация, маркеры. Таблицы не нужны.',
+    })}
+    <div class="app-dialog-body import-dialog">
+      <section class="import-panel">
+        <h3>${icon('book')} Текст списка</h3>
+        <label class="field">
+          <span>Продукты и количество</span>
+          <textarea id="productImportText" rows="8" placeholder="Например:
+Куриная грудка 200 г
+Молоко 3,2% 1 л
+Сметана 2 ст. л.
+Сыр 100 г"></textarea>
+        </label>
+
+        <div class="import-examples">
+          <p class="form-hint">${icon('sparkles')} Примеры ввода — нажмите «Вставить»:</p>
+          ${PRODUCT_EXAMPLES.map(
+            (example) => `
+              <div class="import-example">
+                <div class="import-example-head">
+                  <strong>Вариант ${example.id} — ${escapeHtml(example.title)}</strong>
+                  <button type="button" class="btn btn-ghost btn-sm" data-insert-example="${example.id}">Вставить</button>
+                </div>
+                <pre>${escapeHtml(example.text)}</pre>
+              </div>`,
+          ).join('')}
+        </div>
+
+        <button type="button" class="btn btn-primary btn-sm" data-action="parse-products">
+          ${icon('sparkles')} Разобрать список
+        </button>
+      </section>
+
+      <div class="import-divider"><span>или</span></div>
+
+      <section class="import-panel">
+        <h3>${icon('download')} По ссылке на продукт</h3>
+        <p class="form-hint">Можно загрузить страницу товара с КБЖУ и фото через свой CORS-прокси.</p>
+        <div class="form-grid">
+          <label class="field field--wide">
+            <span>Ссылка на продукт</span>
+            <input type="url" id="productImportUrl" placeholder="https://example.com/product" autocomplete="off">
+          </label>
+          <label class="field field--wide">
+            <span>Ваш CORS-прокси</span>
+            <input type="url" id="productImportProxy" value="${escapeHtml(state.settings?.proxyUrl ?? '')}" placeholder="https://мой-прокси.example/?url={url}" autocomplete="off">
+          </label>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" data-action="import-product-url">
+          ${icon('download')} Загрузить продукт по ссылке
+        </button>
+      </section>
+
+      <p class="form-error" data-import-error hidden></p>
+      <p class="form-hint">
+        ${icon('info')}
+        Продукты из списка ищем в каталоге. Незнакомые можно создать своими — КБЖУ из строки сохранится.
+      </p>
+    </div>`);
+}
+
+function handleInsertProductExample(id) {
+  const example = PRODUCT_EXAMPLES.find((item) => String(item.id) === String(id));
+  const textarea = content.querySelector('#productImportText');
+  if (!example || !textarea) return;
+
+  if (
+    textarea.value.trim() &&
+    textarea.value.trim() !== example.text.trim() &&
+    !window.confirm('Заменить уже введённый текст примером?')
+  ) {
+    return;
+  }
+
+  textarea.value = example.text;
+  textarea.focus();
+}
+
+function handleProductImportSource(mode) {
+  const state = getState();
+  const proxy =
+    content.querySelector('#productImportProxy')?.value.trim() ?? '';
+
+  if (proxy !== (state.settings?.proxyUrl ?? '')) {
+    setState((current) => ({
+      ...current,
+      settings: { ...current.settings, proxyUrl: proxy },
+    }));
+  }
+
+  try {
+    setImportError('');
+
+    if (mode === 'url') {
+      const url = content.querySelector('#productImportUrl')?.value.trim() ?? '';
+      if (!url) throw new Error('Вставьте ссылку на продукт.');
+      setImportError('Загружаем страницу через прокси…', 'info');
+
+      fetchProductFromUrl(url, proxy)
+        .then((product) => {
+          openProductForm('', {
+            name: product.name,
+            emoji: product.emoji,
+            category: product.category,
+            aliases: product.aliases,
+            tags: product.tags,
+            description: product.description,
+            storage: product.storage,
+            image: product.image,
+            nutrition: product.nutrition ?? undefined,
+            nutritionNote: product.nutritionNote,
+            sourceUrl: product.sourceUrl,
+            brand: product.brand,
+          });
+        })
+        .catch((error) => {
+          setImportError(
+            error instanceof Error
+              ? error.message
+              : 'Не удалось разобрать страницу продукта.',
+          );
+        });
+      return;
+    }
+
+    const text = content.querySelector('#productImportText')?.value ?? '';
+    const result = parseProductListText(
+      text,
+      getIngredientCatalog(state.customProducts ?? []),
+    );
+    productImportItems = result.items;
+    productImportWarnings = result.warnings;
+    renderProductImportPreview(result);
+  } catch (error) {
+    setImportError(
+      error instanceof Error ? error.message : 'Не удалось разобрать список.',
+    );
+  }
+}
+
+function renderProductImportPreview({ items, warnings }) {
+  const state = getState();
+  const selectedIds = new Set(state.products ?? []);
+
+  const rows = items
+    .map((item, index) => {
+      const alreadySelected = item.matchedId && selectedIds.has(item.matchedId);
+      const status = item.matchedId
+        ? alreadySelected
+          ? `уже в выбранных: ${item.matchedName}`
+          : `найдено в каталоге: ${item.matchedName}`
+        : 'будет создан как свой продукт';
+      const nutritionText = item.nutrition
+        ? ` · ${item.nutrition.kcal ?? '—'} ккал / 100 г`
+        : '';
+
+      return `
+        <label class="import-preview-item">
+          <input type="checkbox" name="import_product" value="${index}" ${item.duplicate || alreadySelected ? '' : 'checked'}>
+          <span class="check-box" aria-hidden="true">${icon('check')}</span>
+          <span class="import-preview-copy">
+            <strong>${escapeHtml(item.emoji)} ${escapeHtml(item.name)}</strong>
+            <small>${escapeHtml(item.amount)} · ${escapeHtml(status)}${escapeHtml(nutritionText)}</small>
+          </span>
+        </label>`;
+    })
+    .join('');
+
+  const warningsMarkup = warnings.length
+    ? `<div class="import-warnings">
+        <strong>${icon('warning')} Замечания</strong>
+        <ul>${warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join('')}</ul>
+      </div>`
+    : '';
+
+  showDialog(`
+    ${dialogHead({
+      eyebrow: 'Предпросмотр',
+      title: 'Продукты из списка',
+      subtitle:
+        'Проверьте названия и количество. Отмеченные продукты попадут в выбранные.',
+      action: button('Назад', 'import-products', { iconName: 'reset' }),
+    })}
+    <form class="app-form app-dialog-body" data-form="import-products" novalidate>
+      <div class="import-preview">${rows}</div>
+      ${warningsMarkup}
+      <p class="form-hint">
+        ${icon('info')}
+        Незнакомые продукты сохранятся в «Моих продуктах», а КБЖУ из строки — в их карточке.
+      </p>
+      <p class="form-error" data-form-error hidden></p>
+      <div class="app-form-actions">
+        <span class="app-form-spacer"></span>
+        <button type="button" class="btn btn-ghost" data-action="import-products">Отмена</button>
+        <button type="submit" class="btn btn-primary">${icon('check')} Добавить продукты</button>
+      </div>
+    </form>`);
+}
+
+function saveImportedProducts(form) {
+  if (!productImportItems?.length) {
+    setFormError(form, 'Список потерялся. Разберите текст заново.');
+    return;
+  }
+
+  const selected = new Set(
+    [...form.querySelectorAll('[name="import_product"]:checked')].map((input) =>
+      Number(input.value),
+    ),
+  );
+  if (!selected.size) {
+    setFormError(form, 'Отметьте хотя бы один продукт.');
+    return;
+  }
+
+  const state = getState();
+  const customProducts = [...(state.customProducts ?? [])];
+  const products = [...(state.products ?? [])];
+  let created = 0;
+
+  for (const [index, item] of productImportItems.entries()) {
+    if (!selected.has(index)) continue;
+
+    const map = buildIngredientMap(customProducts);
+    let product = item.matchedId ? map[item.matchedId] : null;
+    if (!product) {
+      product = Object.values(map).find(
+        (entry) => normalize(entry.name) === normalize(item.name),
+      );
+    }
+
+    if (!product) {
+      product = {
+        id: makeId('custom_product'),
+        name: item.name,
+        emoji: item.emoji,
+        category: item.category,
+        aliases: [],
+        tags: ['импорт'],
+        stock: false,
+        waterSource: false,
+        pantry: false,
+        custom: true,
+        ...(item.nutrition ? { nutrition: item.nutrition } : {}),
+        ...(item.description ? { description: item.description } : {}),
+        ...(item.storage ? { storage: item.storage } : {}),
+        ...(item.image ? { image: item.image } : {}),
+      };
+      customProducts.push(product);
+      created += 1;
+    }
+
+    if (!products.includes(product.id)) products.push(product.id);
+  }
+
+  setState((current) => ({
+    ...current,
+    customProducts,
+    products,
+  }));
+
+  productImportItems = null;
+  productImportWarnings = [];
+  showToast(
+    created
+      ? `Продукты добавлены, новых своих: ${created}`
+      : 'Продукты добавлены в выбранные',
+  );
+  openProductManager();
 }
 
 /* ---------- Импорт рецептов ---------- */
@@ -959,6 +1342,41 @@ function setImportError(message, tone = 'error') {
   error.classList.toggle('is-info', tone === 'info');
 }
 
+function nutrientLine(nutrition) {
+  if (!nutrition) return '';
+  const value = (key, unit) =>
+    nutrition[key] === null || nutrition[key] === undefined
+      ? '—'
+      : `${nutrition[key]} ${unit}`;
+  return `${value('kcal', 'ккал')}, Б ${value('protein', 'г')}, Ж ${value('fat', 'г')}, У ${value('carbs', 'г')}`;
+}
+
+function draftNutritionMarkup(draft) {
+  const sourceLabels = {
+    site: 'данные сайта',
+    estimated: 'примерная оценка по ингредиентам',
+    manual: 'указано вручную',
+  };
+  const rows = [];
+
+  if (draft.nutritionPerServing) {
+    rows.push(`На порцию: ${nutrientLine(draft.nutritionPerServing)}`);
+  }
+  if (draft.nutritionPer100g) {
+    rows.push(`На 100 г: ${nutrientLine(draft.nutritionPer100g)}`);
+  }
+  if (draft.portionWeight) {
+    rows.push(`Вес порции: примерно ${Math.round(draft.portionWeight)} г`);
+  }
+  if (!rows.length) return '';
+
+  const source = sourceLabels[draft.nutritionSource];
+  const note = draft.nutritionNote ? ` ${draft.nutritionNote}` : '';
+  return escapeHtml(
+    `${rows.join('. ')}.${source ? ` Источник: ${source}.` : ''}${note}`,
+  );
+}
+
 async function handleImportSource(mode) {
   const state = getState();
   const proxy = content.querySelector('#importProxy')?.value.trim() ?? '';
@@ -1023,6 +1441,8 @@ function renderImportPreview(draft) {
         </div>
       </div>`
     : '';
+
+  const nutritionText = draftNutritionMarkup(draft);
 
   const categoryOptions = Object.entries(CATEGORY_META)
     .map(
@@ -1098,10 +1518,11 @@ function renderImportPreview(draft) {
         <textarea name="tips" rows="2" maxlength="500">${escapeHtml(draft.tips)}</textarea>
       </label>
 
-      <p class="form-hint">
-        ${icon('info')}
-        КБЖУ для импортированного блюда добавьте вручную при редактировании. Пока карточка покажет продукты и шаги без цифр.
-      </p>
+      ${
+        nutritionText
+          ? `<p class="form-hint">${icon('info')} ${nutritionText}</p>`
+          : `<p class="form-hint">${icon('info')} КБЖУ не удалось определить. Добавьте его вручную при редактировании блюда.</p>`
+      }
 
       <p class="form-error" data-form-error hidden></p>
 
@@ -1228,6 +1649,24 @@ function saveImportedRecipe(form) {
     custom: true,
     ...(importDraft.image ? { image: importDraft.image } : {}),
     ...(importDraft.sourceUrl ? { sourceUrl: importDraft.sourceUrl } : {}),
+    ...(importDraft.sourceName ? { sourceName: importDraft.sourceName } : {}),
+    ...(importDraft.author ? { author: importDraft.author } : {}),
+    ...(importDraft.cuisine ? { cuisine: importDraft.cuisine } : {}),
+    ...(importDraft.nutritionPer100g
+      ? { nutritionPer100g: importDraft.nutritionPer100g }
+      : {}),
+    ...(importDraft.nutritionPerServing
+      ? { nutritionPerServing: importDraft.nutritionPerServing }
+      : {}),
+    ...(importDraft.portionWeight
+      ? { portionWeight: importDraft.portionWeight }
+      : {}),
+    ...(importDraft.nutritionSource
+      ? { nutritionSource: importDraft.nutritionSource }
+      : {}),
+    ...(importDraft.nutritionNote
+      ? { nutritionNote: importDraft.nutritionNote }
+      : {}),
   };
 
   setState((current) => {
@@ -1271,7 +1710,372 @@ function saveProxySetting() {
   showToast(value ? 'Прокси для импорта сохранён' : 'Прокси удалён');
 }
 
+/* ---------- Поделиться рецептом ---------- */
+
+function findRecipeById(id) {
+  const state = getState();
+  return [...RECIPES, ...(state.customRecipes ?? [])].find(
+    (recipe) => recipe.id === id,
+  );
+}
+
+async function openRecipeShare(recipeId) {
+  const recipe = findRecipeById(recipeId);
+  if (!recipe) {
+    showToast('Рецепт не найден');
+    return;
+  }
+
+  try {
+    const catalog = getIngredientCatalog(getState().customProducts ?? []);
+    const baseUrl = `${window.location.origin}${window.location.pathname}`;
+    const link = await createRecipeLink(recipe, catalog, baseUrl);
+
+    showDialog(`
+      ${dialogHead({
+        eyebrow: 'Поделиться',
+        title: recipe.title,
+        subtitle:
+          'Сервер не нужен: рецепт целиком лежит в ссылке или JSON-файле.',
+      })}
+      <div class="app-dialog-body">
+        <section class="data-card">
+          <h3>${icon('upload')} Ссылка</h3>
+          <p>Отправьте ссылку в мессенджере. При открытии получатель увидит предпросмотр и сможет добавить рецепт.</p>
+          <div class="share-link-row">
+            <input type="text" id="shareRecipeLink" readonly value="${escapeHtml(link)}" aria-label="Ссылка на рецепт">
+            <button type="button" class="btn btn-primary btn-sm" data-action="copy-share-link">${icon('check')} Скопировать</button>
+          </div>
+          <small class="form-hint">Ссылка может быть длинной: в ней весь рецепт. Это нормально.</small>
+        </section>
+
+        <section class="data-card">
+          <h3>${icon('download')} Файл JSON</h3>
+          <p>Скачайте файл и отправьте его как документ. Получатель импортирует его в разделе «Мои блюда».</p>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="download-share-file" data-id="${escapeHtml(recipe.id)}">
+            ${icon('download')} Скачать JSON рецепта
+          </button>
+        </section>
+
+        <p class="form-hint">
+          ${icon('info')}
+          В ссылке и файле нет ваших продуктов из холодильника — только сам рецепт.
+        </p>
+      </div>`);
+  } catch (error) {
+    window.alert(
+      error instanceof Error
+        ? error.message
+        : 'Не удалось подготовить ссылку на рецепт.',
+    );
+  }
+}
+
+async function copyShareLink() {
+  const input = content.querySelector('#shareRecipeLink');
+  if (!input) return;
+
+  try {
+    await navigator.clipboard.writeText(input.value);
+    showToast('Ссылка скопирована');
+  } catch {
+    input.focus();
+    input.select();
+    try {
+      document.execCommand?.('copy');
+      showToast('Ссылка скопирована');
+    } catch {
+      showToast('Выделите ссылку и скопируйте вручную');
+    }
+  }
+}
+
+function importRecipeFromFileText(text) {
+  const payload = parseRecipeShare(text);
+  const prepared = importRecipeShare(payload, getState());
+
+  if (
+    !window.confirm(
+      `Добавить рецепт «${prepared.recipe.title}» в свои блюда?${
+        prepared.customProducts.length
+          ? ` Будут созданы новые продукты: ${prepared.customProducts
+              .map((product) => product.name)
+              .join(', ')}.`
+          : ''
+      }`,
+    )
+  ) {
+    return;
+  }
+
+  setState((current) => {
+    const existingIds = new Set(current.customProducts.map((item) => item.id));
+    const newProducts = prepared.customProducts.filter(
+      (item) => !existingIds.has(item.id),
+    );
+    return {
+      ...current,
+      customProducts: [...current.customProducts, ...newProducts],
+      products: [
+        ...new Set([
+          ...current.products,
+          ...newProducts.map((item) => item.id),
+        ]),
+      ],
+      customRecipes: [...current.customRecipes, prepared.recipe],
+    };
+  });
+
+  showToast(
+    prepared.customProducts.length
+      ? 'Рецепт добавлен, новые продукты созданы'
+      : 'Рецепт добавлен в свои блюда',
+  );
+  openRecipeManager();
+}
+
+async function handleIncomingRecipeShare() {
+  if (!window.location.hash.includes('#recipe=')) return;
+
+  try {
+    const payload = await readRecipeShareFromLocation(window.location.hash);
+    if (!payload) return;
+    sharedRecipeDraft = payload;
+    sharedRecipeError = '';
+    renderSharedRecipePreview();
+  } catch (error) {
+    sharedRecipeDraft = null;
+    sharedRecipeError =
+      error instanceof Error
+        ? error.message
+        : 'Не удалось прочитать рецепт из ссылки.';
+    renderSharedRecipePreview();
+  }
+}
+
+function renderSharedRecipePreview() {
+  if (sharedRecipeError) {
+    showDialog(`
+      ${dialogHead({
+        eyebrow: 'Ссылка на рецепт',
+        title: 'Не удалось открыть рецепт',
+        subtitle: 'Ссылка может быть повреждена или создана другой версией приложения.',
+      })}
+      <div class="app-dialog-body">
+        <p class="form-error">${escapeHtml(sharedRecipeError)}</p>
+        <div class="app-form-actions">
+          <span class="app-form-spacer"></span>
+          <button type="button" class="btn btn-primary" data-action="dismiss-shared-recipe">Понятно</button>
+        </div>
+      </div>`);
+    return;
+  }
+
+  if (!sharedRecipeDraft) return;
+
+  let prepared;
+  try {
+    prepared = importRecipeShare(sharedRecipeDraft, getState());
+  } catch (error) {
+    sharedRecipeError =
+      error instanceof Error
+        ? error.message
+        : 'Не удалось проверить рецепт из ссылки.';
+    renderSharedRecipePreview();
+    return;
+  }
+
+  const state = getState();
+  const catalog = buildIngredientMap([
+    ...(state.customProducts ?? []),
+    ...prepared.customProducts,
+  ]);
+  const { recipe, customProducts } = prepared;
+
+  const ingredients = recipe.ingredients
+    .map((ingredient) => {
+      const product = catalog[ingredient.id];
+      return `
+        <li>
+          <span class="ingredient-emoji" aria-hidden="true">${escapeHtml(product?.emoji ?? '•')}</span>
+          <span class="ingredient-name">${escapeHtml(product?.name ?? ingredient.id)}</span>
+          <span class="ingredient-amount">${escapeHtml(ingredient.amount)}</span>
+        </li>`;
+    })
+    .join('');
+
+  const steps = recipe.steps
+    .map(
+      (step, index) => `
+        <li>
+          <span class="cook-step-num">${index + 1}</span>
+          <p>${escapeHtml(step)}</p>
+        </li>`,
+    )
+    .join('');
+
+  const image = imageMarkup(recipe.image, {
+    className: 'share-preview-image',
+    alt: '',
+    fallback: recipe.emoji,
+  });
+
+  showDialog(`
+    ${dialogHead({
+      eyebrow: 'Вам поделились рецептом',
+      title: recipe.title,
+      subtitle:
+        'Проверьте продукты и шаги. После добавления рецепт появится в «Моих блюдах».',
+    })}
+    <div class="app-dialog-body share-preview">
+      <div class="share-preview-head">
+        ${
+          image
+            ? `<span class="share-preview-media" aria-hidden="true">${image}</span>`
+            : `<span class="share-preview-emoji" aria-hidden="true">${escapeHtml(recipe.emoji)}</span>`
+        }
+        <div>
+          <p class="share-preview-description">${escapeHtml(recipe.description)}</p>
+          <small>${formatTime(recipe.time)} · ${recipe.servings} порц. · ${recipe.ingredients.length} ингр.</small>
+        </div>
+      </div>
+
+      <section class="dialog-block">
+        <h3>Ингредиенты</h3>
+        <ul class="ingredient-list">${ingredients}</ul>
+      </section>
+
+      <section class="dialog-block">
+        <h3>Как готовить</h3>
+        <ol class="cook-steps">${steps}</ol>
+      </section>
+
+      ${
+        customProducts.length
+          ? `<p class="form-hint">${icon('info')} Вместе с рецептом будут созданы свои продукты: ${escapeHtml(customProducts.map((item) => item.name).join(', '))}.</p>`
+          : ''
+      }
+
+      <div class="app-form-actions">
+        <span class="app-form-spacer"></span>
+        <button type="button" class="btn btn-ghost" data-action="dismiss-shared-recipe">Не сейчас</button>
+        <button type="button" class="btn btn-primary" data-action="confirm-shared-recipe">${icon('check')} Добавить рецепт</button>
+      </div>
+    </div>`);
+}
+
+function confirmSharedRecipe() {
+  if (!sharedRecipeDraft) return;
+
+  try {
+    const prepared = importRecipeShare(sharedRecipeDraft, getState());
+    setState((current) => {
+      const existingIds = new Set(current.customProducts.map((item) => item.id));
+      const newProducts = prepared.customProducts.filter(
+        (item) => !existingIds.has(item.id),
+      );
+      return {
+        ...current,
+        customProducts: [...current.customProducts, ...newProducts],
+        products: [
+          ...new Set([
+            ...current.products,
+            ...newProducts.map((item) => item.id),
+          ]),
+        ],
+        customRecipes: [...current.customRecipes, prepared.recipe],
+      };
+    });
+
+    sharedRecipeDraft = null;
+    clearShareHash();
+    showToast(
+      prepared.customProducts.length
+        ? 'Рецепт добавлен, новые продукты созданы'
+        : 'Рецепт добавлен в свои блюда',
+    );
+    openRecipeManager();
+  } catch (error) {
+    window.alert(
+      error instanceof Error ? error.message : 'Не удалось добавить рецепт.',
+    );
+  }
+}
+
+function dismissSharedRecipe() {
+  sharedRecipeDraft = null;
+  sharedRecipeError = '';
+  clearShareHash();
+  closeDialog();
+}
+
+function clearShareHash() {
+  if (!window.location.hash.includes('#recipe=')) return;
+  window.history.replaceState(
+    null,
+    '',
+    `${window.location.pathname}${window.location.search}`,
+  );
+}
+
 /* ---------- Данные: экспорт и импорт ---------- */
+
+function openSelectedProductsText() {
+  const state = getState();
+  const text = formatSelectedProducts(
+    state.products,
+    state.customProducts ?? [],
+  );
+  if (!text) {
+    showToast('Сначала выберите продукты');
+    return;
+  }
+
+  showDialog(`
+    ${dialogHead({
+      eyebrow: 'Выбранные продукты',
+      title: 'Список продуктов текстом',
+      subtitle:
+        'Один продукт в строке. Скопируйте список и вставьте в заметки, сообщение или список покупок.',
+    })}
+    <div class="app-dialog-body">
+      <label class="field">
+        <span>Продукты (${text.split('\n').length})</span>
+        <textarea id="selectedProductsText" class="products-export-text" rows="14" readonly>${escapeHtml(text)}</textarea>
+      </label>
+      <div class="products-export-actions">
+        <button type="button" class="btn btn-ghost" data-close-app-dialog>Закрыть</button>
+        <button type="button" class="btn btn-primary" data-action="copy-products-text">
+          ${icon('copy')} Скопировать
+        </button>
+      </div>
+    </div>`);
+}
+
+async function copySelectedProductsText() {
+  const textarea = content.querySelector('#selectedProductsText');
+  if (!textarea) return;
+
+  try {
+    await navigator.clipboard.writeText(textarea.value);
+    showToast('Список продуктов скопирован');
+  } catch {
+    textarea.focus();
+    textarea.select();
+    textarea.setSelectionRange?.(0, textarea.value.length);
+    let copied = false;
+    try {
+      copied = Boolean(document.execCommand?.('copy'));
+    } catch {
+      copied = false;
+    }
+    showToast(
+      copied
+        ? 'Список продуктов скопирован'
+        : 'Текст выделен — скопируйте его вручную',
+    );
+  }
+}
 
 function openDataDialog() {
   const state = getState();
@@ -1318,10 +2122,15 @@ function openDataDialog() {
       <div class="data-grid">
         <section class="data-card">
           <h3>${icon('download')} Экспорт</h3>
-          <p>Скачайте JSON со своими продуктами, блюдами и текущим выбором.</p>
-          <button type="button" class="btn btn-primary btn-sm" data-action="export-data">
-            ${icon('download')} Скачать JSON
-          </button>
+          <p>Скачайте JSON со своими продуктами, блюдами и текущим выбором или скопируйте выбранные продукты текстом.</p>
+          <div class="data-card-actions">
+            <button type="button" class="btn btn-primary btn-sm" data-action="export-data">
+              ${icon('download')} Скачать JSON
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="export-products-text"${state.products.length ? '' : ' disabled title="Сначала выберите продукты"'}>
+              ${icon('copy')} Список текстом
+            </button>
+          </div>
         </section>
 
         <section class="data-card">
@@ -1352,6 +2161,26 @@ function openDataDialog() {
 }
 
 async function handleChange(event) {
+  if (event.target.id === 'importRecipeFile') {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    if (file.size > 500 * 1024) {
+      window.alert('Файл рецепта слишком большой. Ожидается JSON до 500 КБ.');
+      return;
+    }
+
+    try {
+      importRecipeFromFileText(await file.text());
+    } catch (error) {
+      window.alert(
+        error instanceof Error ? error.message : 'Не удалось прочитать файл рецепта.',
+      );
+    }
+    return;
+  }
+
   if (event.target.id !== 'importFile') return;
   const file = event.target.files?.[0];
   if (!file) return;
@@ -1387,6 +2216,12 @@ async function handleChange(event) {
 /* ---------- Обработчики кнопок ---------- */
 
 function handleClick(event) {
+  const exampleButton = event.target.closest('[data-insert-example]');
+  if (exampleButton) {
+    handleInsertProductExample(exampleButton.dataset.insertExample);
+    return;
+  }
+
   const actionButton = event.target.closest('[data-action]');
   if (!actionButton) return;
 
@@ -1405,6 +2240,15 @@ function handleClick(event) {
     case 'back-products':
       openProductManager();
       break;
+    case 'import-products':
+      openProductImport();
+      break;
+    case 'parse-products':
+      handleProductImportSource('text');
+      break;
+    case 'import-product-url':
+      handleProductImportSource('url');
+      break;
     case 'new-recipe':
       openRecipeForm();
       break;
@@ -1416,6 +2260,35 @@ function handleClick(event) {
       break;
     case 'import-text':
       handleImportSource('text');
+      break;
+    case 'share-recipe':
+      openRecipeShare(id);
+      break;
+    case 'copy-share-link':
+      copyShareLink();
+      break;
+    case 'export-products-text':
+      openSelectedProductsText();
+      break;
+    case 'copy-products-text':
+      copySelectedProductsText();
+      break;
+    case 'download-share-file': {
+      const recipe = findRecipeById(id);
+      if (recipe) {
+        downloadRecipeFile(
+          recipe,
+          getIngredientCatalog(getState().customProducts ?? []),
+        );
+        showToast('Файл рецепта скачан');
+      }
+      break;
+    }
+    case 'confirm-shared-recipe':
+      confirmSharedRecipe();
+      break;
+    case 'dismiss-shared-recipe':
+      dismissSharedRecipe();
       break;
     case 'save-proxy':
       saveProxySetting();

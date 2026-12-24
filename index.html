@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src https: data:; connect-src https: http://localhost:* http://127.0.0.1:*; font-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'">
   <title>Что поесть? — блюда из того, что есть дома</title>
   <meta name="description" content="Подберите блюдо из продуктов, которые уже есть дома. Учитываем воду, газ, свет и кухонные приборы. Работает офлайн.">
   <meta name="theme-color" content="#2f5d50">
@@ -114,6 +115,10 @@
     </symbol>
     <symbol id="i-download" viewBox="0 0 24 24">
       <path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>
+    </symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24">
+      <rect x="9" y="9" width="11" height="11" rx="2"/>
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
     </symbol>
     <symbol id="i-upload" viewBox="0 0 24 24">
       <path d="M12 16V4M7 9l5-5 5 5M5 21h14"/>
@@ -333,6 +338,10 @@
           <button type="button" class="btn btn-ghost btn-sm" data-open-recipe-editor>
             <svg class="icon"><use href="#i-chef"></use></svg>
             Своё блюдо
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="copyProductsBtn" disabled title="Сначала выберите продукты">
+            <svg class="icon"><use href="#i-copy"></use></svg>
+            <span>Список текстом</span>
           </button>
         </div>
 

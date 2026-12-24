@@ -195,6 +195,15 @@ export function renderProductStep(state, match, ui) {
     ${icon('sparkles')}
     <span>Показать блюда${count ? ` · ${count}` : ''}</span>`;
 
+  const copyButton = $('#copyProductsBtn');
+  if (copyButton) {
+    const hasSelected = state.products.length > 0;
+    copyButton.disabled = !hasSelected;
+    copyButton.title = hasSelected
+      ? 'Открыть список выбранных продуктов текстом'
+      : 'Сначала выберите продукты';
+  }
+
   $('#clearSearch').hidden = !ui.productQuery;
 }
 

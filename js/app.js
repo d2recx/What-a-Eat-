@@ -6,7 +6,16 @@ import {
   renderStepper,
   renderUtilityStep,
 } from './ui/steps.js';
-import { renderResults } from './ui/results.js';
+import {
+  renderResults,
+  selectVariation,
+  toggleVariationRotation,
+} from './ui/results.js';
+import {
+  selectProductVariation,
+  syncProductVariationTimer,
+  toggleProductVariationRotation,
+} from './ui/catalog.js';
 import { initRecipeDialog, openRecipeDialog } from './ui/dialog.js';
 import {
   initProductDialog,
@@ -50,6 +59,7 @@ function goTo(step, { scroll = true } = {}) {
   });
 
   renderStepper(ui.step);
+  syncProductVariationTimer();
 
   if (scroll) {
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -174,6 +184,26 @@ function initProductEvents() {
   });
 
   $('#productGrid').addEventListener('click', (event) => {
+    const productChip = event.target.closest('[data-product-variation-index]');
+    if (productChip) {
+      const card = productChip.closest('[data-product-variation-key]');
+      if (card) {
+        selectProductVariation(
+          card.dataset.productVariationKey,
+          Number(productChip.dataset.productVariationIndex),
+        );
+      }
+      return;
+    }
+
+    const productVariationToggle = event.target.closest(
+      '[data-product-variation-toggle]',
+    );
+    if (productVariationToggle) {
+      toggleProductVariationRotation();
+      return;
+    }
+
     const info = event.target.closest('[data-info-product]');
     if (info) {
       openProductDialog(info.dataset.infoProduct, getState(), ui);
@@ -209,14 +239,35 @@ function initProductEvents() {
   });
 
   document.addEventListener('error', (event) => {
-    if (event.target.matches?.('img[data-media-image]')) {
-      event.target.remove();
-    }
+    if (!event.target.matches?.('img[data-media-image]')) return;
+
+    // Сломанная или заблокированная картинка не должна оставлять пустой квадрат.
+    const fallback = event.target.dataset.fallback ?? '';
+    if (fallback) event.target.replaceWith(document.createTextNode(fallback));
+    else event.target.remove();
   }, true);
 }
 
 function initNavigation() {
   document.addEventListener('click', (event) => {
+    const variationChip = event.target.closest('[data-variation-index]');
+    if (variationChip) {
+      const card = variationChip.closest('[data-variation-key]');
+      if (card) {
+        selectVariation(
+          card.dataset.variationKey,
+          Number(variationChip.dataset.variationIndex),
+        );
+      }
+      return;
+    }
+
+    const variationToggle = event.target.closest('[data-variation-toggle]');
+    if (variationToggle) {
+      toggleVariationRotation();
+      return;
+    }
+
     const recipeCard = event.target.closest('[data-recipe]');
     if (recipeCard) {
       const id = recipeCard.dataset.recipe;
@@ -251,6 +302,7 @@ function initNavigation() {
     ui.productQuery = '';
     ui.productCategory = 'all';
     ui.productVariants = {};
+    ui.productFamilies = {};
     $('#productSearch').value = '';
     resetSelection();
     goTo('1');

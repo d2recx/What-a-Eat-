@@ -1,5 +1,6 @@
-const CACHE_NAME = 'what-to-eat-v5';
+const CACHE_NAME = 'what-to-eat-v8';
 const IMAGE_CACHE = 'what-to-eat-images-v1';
+const MAX_IMAGE_CACHE = 60;
 
 const APP_SHELL = [
   './',
@@ -11,12 +12,19 @@ const APP_SHELL = [
   './js/core/backup.js',
   './js/core/constraints.js',
   './js/core/ids.js',
+  './js/core/import-guard.js',
+  './js/core/jsonld.js',
   './js/core/matcher.js',
   './js/core/nutrition.js',
+  './js/core/product-import.js',
+  './js/core/product-list.js',
   './js/core/recipe-import.js',
   './js/core/search.js',
+  './js/core/share.js',
   './js/core/storage.js',
   './js/data/appliances.js',
+  './js/data/extra-products.js',
+  './js/data/extra-recipes.js',
   './js/data/ingredients.js',
   './js/data/product-info.js',
   './js/data/recipe-info.js',
@@ -37,6 +45,14 @@ const APP_SHELL = [
   './icons/maskable-512.png',
   './icons/apple-touch-icon.png',
 ];
+
+async function trimImageCache(cache) {
+  const keys = await cache.keys();
+  const extra = keys.length - MAX_IMAGE_CACHE;
+  if (extra > 0) {
+    await Promise.all(keys.slice(0, extra).map((key) => cache.delete(key)));
+  }
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -79,9 +95,10 @@ self.addEventListener('fetch', (event) => {
       caches.open(IMAGE_CACHE).then(async (cache) => {
         const cached = await cache.match(request);
         const network = fetch(request)
-          .then((response) => {
+          .then(async (response) => {
             if (response.ok || response.type === 'opaque') {
-              cache.put(request, response.clone());
+              await cache.put(request, response.clone());
+              await trimImageCache(cache);
             }
             return response;
           })

@@ -3,7 +3,7 @@ import {
   buildIngredientMap,
 } from '../data/ingredients.js';
 import { macrosSummary, nutritionPer100 } from '../core/nutrition.js';
-import { $, escapeHtml } from './dom.js';
+import { $, escapeHtml, imageMarkup } from './dom.js';
 import { icon } from './icons.js';
 import { categoryTone } from './catalog.js';
 
@@ -86,9 +86,11 @@ function productDialogMarkup(product, state, ui) {
     .filter(Boolean)
     .join('');
 
-  const image = product.image
-    ? `<img class="product-dialog-image" data-media-image src="${escapeHtml(product.image)}" alt="">`
-    : '';
+  const image = imageMarkup(product.image, {
+    className: 'product-dialog-image',
+    alt: '',
+    fallback: product.emoji,
+  });
 
   const variants = product.variants?.length
     ? `<section class="product-dialog-block">
@@ -113,12 +115,17 @@ function productDialogMarkup(product, state, ui) {
            <small>на 100 г</small>
          </div>
          <div class="nutrition-table">
-           ${nutritionRow('Калории', `${nutrition.kcal} ккал`)}
-           ${nutritionRow('Белки', `${nutrition.protein} г`)}
-           ${nutritionRow('Жиры', `${nutrition.fat} г`)}
-           ${nutritionRow('Углеводы', `${nutrition.carbs} г`)}
+           ${nutritionRow('Калории', nutrition.kcal, 'ккал')}
+           ${nutritionRow('Белки', nutrition.protein, 'г')}
+           ${nutritionRow('Жиры', nutrition.fat, 'г')}
+           ${nutritionRow('Углеводы', nutrition.carbs, 'г')}
          </div>
          <p class="nutrition-note">${escapeHtml(macrosSummary(nutrition))}. Значения справочные.</p>
+         ${
+           product.nutritionNote
+             ? `<p class="nutrition-note">${escapeHtml(product.nutritionNote)}</p>`
+             : ''
+         }
        </section>`
     : '';
 
@@ -164,10 +171,12 @@ function productDialogMarkup(product, state, ui) {
     </footer>`;
 }
 
-function nutritionRow(label, value) {
+function nutritionRow(label, value, unit) {
+  const text =
+    value === null || value === undefined ? '—' : `${value} ${unit}`;
   return `
     <div class="nutrition-row">
       <span>${escapeHtml(label)}</span>
-      <strong>${escapeHtml(value)}</strong>
+      <strong>${escapeHtml(text)}</strong>
     </div>`;
 }

@@ -1,3 +1,5 @@
+import { safeHttpUrl } from '../core/import-guard.js';
+
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
@@ -11,6 +13,21 @@ const HTML_ESCAPES = {
 
 export function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => HTML_ESCAPES[char]);
+}
+
+/**
+ * Безопасная картинка: только https, без куки и реферера.
+ * Если адрес небезопасен, возвращает пустую строку — интерфейс покажет эмодзи.
+ * data-fallback помогает заменить сломанную картинку эмодзи без пустого квадрата.
+ */
+export function imageMarkup(url, { className = '', alt = '', fallback = '' } = {}) {
+  const src = safeHttpUrl(url, { image: true, maxLength: 800 });
+  if (!src) return '';
+
+  const classes = className ? ` class="${escapeHtml(className)}"` : '';
+  return `<img${classes} data-media-image src="${escapeHtml(src)}" alt="${escapeHtml(alt)}"${
+    fallback ? ` data-fallback="${escapeHtml(fallback)}"` : ''
+  } loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
 }
 
 export function formatTime(minutes) {
@@ -37,6 +54,10 @@ export function countLabel(count, forms) {
 
 export function recipeCount(count) {
   return countLabel(count, ['блюдо', 'блюда', 'блюд']);
+}
+
+export function variationCount(count) {
+  return countLabel(count, ['вариант', 'варианта', 'вариантов']);
 }
 
 export function productCount(count) {

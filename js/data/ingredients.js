@@ -1,8 +1,10 @@
 import {
   PRODUCT_INFO,
+  PRODUCT_UNITS,
   CATEGORY_STORAGE,
   CATEGORY_DESCRIPTION,
 } from './product-info.js';
+import { EXTRA_PRODUCTS } from './extra-products.js';
 
 /**
  * Справочник продуктов.
@@ -188,21 +190,27 @@ const BASE_INGREDIENTS = [
  * Дополняем базовый каталог информацией о КБЖУ, хранении и описании.
  * Если для продукта нет отдельной записи, берём нейтральный текст категории.
  */
-export const INGREDIENTS = BASE_INGREDIENTS.map((ingredient) => {
-  const extra = PRODUCT_INFO[ingredient.id] ?? {};
-  return {
-    ...ingredient,
-    ...extra,
-    storage:
-      extra.storage ||
-      CATEGORY_STORAGE[ingredient.category] ||
-      'Храните согласно сроку на упаковке.',
-    description:
-      extra.description ||
-      CATEGORY_DESCRIPTION[ingredient.category] ||
-      'Информация о продукте.',
-  };
-});
+export const INGREDIENTS = [...BASE_INGREDIENTS, ...EXTRA_PRODUCTS].map(
+  (ingredient) => {
+    const extra = PRODUCT_INFO[ingredient.id] ?? {};
+    const units = PRODUCT_UNITS[ingredient.id] ?? {};
+    return {
+      ...ingredient,
+      ...extra,
+      ...units,
+      storage:
+        extra.storage ||
+        ingredient.storage ||
+        CATEGORY_STORAGE[ingredient.category] ||
+        'Храните согласно сроку на упаковке.',
+      description:
+        extra.description ||
+        ingredient.description ||
+        CATEGORY_DESCRIPTION[ingredient.category] ||
+        'Информация о продукте.',
+    };
+  },
+);
 
 export const INGREDIENT_BY_ID = Object.fromEntries(
   INGREDIENTS.map((ingredient) => [ingredient.id, ingredient]),

@@ -1,4 +1,5 @@
 import { RECIPE_INFO } from './recipe-info.js';
+import { EXTRA_RECIPES } from './extra-recipes.js';
 
 /**
  * Стартовая база рецептов.
@@ -1097,14 +1098,17 @@ const BASE_RECIPES = [
  * Дополняем рецепты КБЖУ, весом порции, условиями хранения и картинкой.
  * Если данных нет, остаются безопасные значения по умолчанию.
  */
-export const RECIPES = BASE_RECIPES.map((recipe) => {
+export const RECIPES = [...BASE_RECIPES, ...EXTRA_RECIPES].map((recipe) => {
   const extra = RECIPE_INFO[recipe.id] ?? {};
   return {
     ...recipe,
-    nutritionPer100g: extra.nutritionPer100g ?? null,
-    portionWeight: extra.portionWeight ?? null,
-    storage: extra.storage || 'Храните готовое блюдо в холодильнике не дольше 2 суток.',
-    image: extra.image || '',
+    nutritionPer100g: extra.nutritionPer100g ?? recipe.nutritionPer100g ?? null,
+    portionWeight: extra.portionWeight ?? recipe.portionWeight ?? null,
+    storage:
+      extra.storage ||
+      recipe.storage ||
+      'Храните готовое блюдо в холодильнике не дольше 2 суток.',
+    image: extra.image || recipe.image || '',
   };
 });
 

@@ -35,6 +35,25 @@ import {
   parseRecipeFromHtml,
   parseRecipeText,
 } from '../js/core/recipe-import.js';
+import {
+  PRODUCT_EXAMPLES,
+  parseProductFromHtml,
+  parseProductListText,
+} from '../js/core/product-import.js';
+import { formatSelectedProducts } from '../js/core/product-list.js';
+import {
+  LIMITS,
+  parseServingWeight,
+  safeHttpUrl,
+  sanitizeNutrition,
+} from '../js/core/import-guard.js';
+import {
+  buildRecipeShare,
+  createRecipeLink,
+  decodeRecipeLink,
+  importRecipeShare,
+  parseRecipeShare,
+} from '../js/core/share.js';
 import { normalize, matchesQuery, matchScore } from '../js/core/search.js';
 import {
   DEFAULT_STATE,
@@ -51,7 +70,7 @@ import {
   createBackup,
   parseBackup,
 } from '../js/core/backup.js';
-import { escapeHtml } from '../js/ui/dom.js';
+import { escapeHtml, imageMarkup } from '../js/ui/dom.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ALL_APPLIANCES = APPLIANCES.map((appliance) => appliance.id);
@@ -84,10 +103,17 @@ function makeState({
 }
 
 let checks = 0;
+const pendingChecks = [];
 function check(label, fn) {
-  fn();
+  const result = fn();
   checks += 1;
-  console.log(`  ✓ ${label}`);
+  if (result && typeof result.then === 'function') {
+    pendingChecks.push(
+      result.then(() => console.log(`  ✓ ${label}`)),
+    );
+  } else {
+    console.log(`  ✓ ${label}`);
+  }
 }
 
 function read(relativePath) {
@@ -162,8 +188,12 @@ check('каталог: базовая кладовка, запас и замен
   );
 });
 
-check('каталог: 137 продуктов, куриные части и покрытие provides', () => {
-  assert.equal(INGREDIENTS.length, 137);
+check('каталог: расширенный каталог, куриные части и покрытие provides', () => {
+  assert.ok(INGREDIENTS.length >= 800, `продуктов: ${INGREDIENTS.length}`);
+  assert.ok(
+    INGREDIENTS.length + RECIPES.length >= 1000,
+    `всего позиций: ${INGREDIENTS.length + RECIPES.length}`,
+  );
   for (const id of ['chicken_wings', 'chicken_drumstick', 'chicken_leg']) {
     assert.equal(INGREDIENT_BY_ID[id]?.category, 'protein', `${id}: категория`);
   }
@@ -183,6 +213,65 @@ check('каталог: 137 продуктов, куриные части и по
       `целая курица должна закрывать ${id}`,
     );
   }
+});
+
+check('шаблонные продукты сгруппированы по семействам вариантов', () => {
+  const groups = new Map();
+  const labels = new Set();
+  let generated = 0;
+
+  for (const product of INGREDIENTS) {
+    if (!product.id.startsWith('x_')) {
+      assert.equal(
+        product.variationGroup,
+        undefined,
+        `${product.id}: базовый продукт не должен группироваться`,
+      );
+      continue;
+    }
+
+    generated += 1;
+    assert.match(
+      product.variationGroup ?? '',
+      /^[a-z0-9_]+$/,
+      `${product.id}: некорректная группа вариантов`,
+    );
+    assert.ok(
+      product.variationGroupTitle?.length > 1,
+      `${product.id}: нет названия семейства`,
+    );
+    assert.ok(
+      product.variationLabel?.length > 1,
+      `${product.id}: нет короткой подписи варианта`,
+    );
+    assert.ok(
+      product.variationLabel.length <= 60,
+      `${product.id}: слишком длинная подпись варианта`,
+    );
+
+    const labelKey = `${product.variationGroup}:${product.variationLabel.toLowerCase()}`;
+    assert.ok(!labels.has(labelKey), `${product.id}: повтор варианта ${labelKey}`);
+    labels.add(labelKey);
+
+    if (!groups.has(product.variationGroup)) {
+      groups.set(product.variationGroup, {
+        title: product.variationGroupTitle,
+        products: [],
+      });
+    }
+    const group = groups.get(product.variationGroup);
+    assert.equal(
+      group.title,
+      product.variationGroupTitle,
+      `${product.id}: у одного семейства разные названия`,
+    );
+    group.products.push(product);
+  }
+
+  const multi = [...groups.values()].filter((group) => group.products.length > 1);
+  assert.ok(generated >= 750, `шаблонных продуктов: ${generated}`);
+  assert.ok(groups.size >= 100, `семейств продуктов: ${groups.size}`);
+  assert.ok(multi.length >= 90, `семейств с вариантами: ${multi.length}`);
 });
 
 check('каталог: КБЖУ, описание и хранение у всех продуктов', () => {
@@ -229,9 +318,14 @@ check('поиск: нормализация, ё, синонимы, теги и �
   );
 });
 
-check('рецепты: 35 блюд, продукты, приборы и шаги корректны', () => {
-  assert.equal(RECIPES.length, 35);
+check('рецепты: 350+ блюд, продукты, приборы и шаги корректны', () => {
+  assert.ok(RECIPES.length >= 350, `рецептов: ${RECIPES.length}`);
   assert.equal(new Set(RECIPES.map((recipe) => recipe.id)).size, RECIPES.length);
+  assert.equal(
+    new Set(RECIPES.map((recipe) => recipe.title.toLowerCase())).size,
+    RECIPES.length,
+    'названия рецептов должны быть уникальными',
+  );
 
   for (const recipe of RECIPES) {
     assert.ok(recipe.title && recipe.description, `${recipe.id}: заголовок/описание`);
@@ -288,6 +382,55 @@ check('рецепты: 35 блюд, продукты, приборы и шаги
   assert.ok(NO_EQUIPMENT_RECIPES.length >= 6, 'должны быть блюда без приборов');
 });
 
+check('шаблонные рецепты сгруппированы по вариациям блюда', () => {
+  const groups = new Map();
+  const labels = new Set();
+
+  for (const recipe of RECIPES) {
+    if (!recipe.id.startsWith('x_')) continue;
+
+    assert.match(
+      recipe.variationGroup ?? '',
+      /^[a-z0-9_]+$/,
+      `${recipe.id}: некорректная группа вариаций`,
+    );
+    assert.ok(
+      recipe.variationGroupTitle?.length > 2,
+      `${recipe.id}: нет названия группы вариаций`,
+    );
+    assert.ok(
+      recipe.variationLabel?.length > 2,
+      `${recipe.id}: нет короткого названия вариации`,
+    );
+
+    const labelKey = `${recipe.variationGroup}:${recipe.variationLabel.toLowerCase()}`;
+    assert.ok(!labels.has(labelKey), `${recipe.id}: повтор вариации ${labelKey}`);
+    labels.add(labelKey);
+
+    if (!groups.has(recipe.variationGroup)) {
+      groups.set(recipe.variationGroup, {
+        title: recipe.variationGroupTitle,
+        recipes: [],
+      });
+    }
+    const group = groups.get(recipe.variationGroup);
+    assert.equal(
+      group.title,
+      recipe.variationGroupTitle,
+      `${recipe.id}: у одной группы разные названия`,
+    );
+    group.recipes.push(recipe);
+  }
+
+  assert.ok(groups.size >= 20, `групп вариаций: ${groups.size}`);
+  for (const [groupId, group] of groups) {
+    assert.ok(
+      group.recipes.length >= 2,
+      `${groupId}: в группе должно быть минимум 2 вариации`,
+    );
+  }
+});
+
 check('обычный чайник работает только при выбранной и работающей плите', () => {
   const utilities = { ...DEFAULT_UTILITIES };
 
@@ -335,7 +478,7 @@ check('обычный чайник работает только при выбр
 
 console.log('\nСценарии подбора');
 
-check('все продукты и приборы, все коммуникации → все 35 блюд готовы', () => {
+check('все продукты и приборы, все коммуникации → все блюда готовы', () => {
   const result = matchRecipes(makeState());
   assert.equal(result.ready.length, RECIPES.length);
   assert.equal(result.almost.length, 0);
@@ -934,13 +1077,13 @@ check('все PWA-файлы и иконки на месте', () => {
 
 check('service worker кэширует все ES-модули приложения', () => {
   const sw = read('sw.js');
-  assert.match(sw, /const CACHE_NAME = 'what-to-eat-v5'/);
+  assert.match(sw, /const CACHE_NAME = 'what-to-eat-v8'/);
   assert.match(sw, /const IMAGE_CACHE = 'what-to-eat-images-v1'/);
   assert.match(sw, /Promise\.allSettled/);
   assert.match(sw, /request\.destination === 'image'/);
 
   const pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.version, '3.0.0');
+  assert.equal(pkg.version, '3.3.0');
 
   const modules = [];
   const walk = (directory) => {
@@ -983,6 +1126,7 @@ check('index.html содержит все id, которые ищут модул
     'selectedCount',
     'addProductBtn',
     'manageProductsBtn',
+    'copyProductsBtn',
     'categoryTabs',
     'catalogCrumb',
     'productGrid',
@@ -1031,6 +1175,136 @@ check('серверы используют порт 8080 и слушают ло�
   assert.match(pythonServer, /HOST = "0\.0\.0\.0"/);
   assert.match(pythonServer, /--no-open/);
 });
+
+check('импорт защищён лимитами, URL и очисткой текста', () => {
+  assert.ok(LIMITS.text > 0);
+  assert.equal(safeHttpUrl('https://example.com/a.jpg', { image: true }), 'https://example.com/a.jpg');
+  assert.equal(safeHttpUrl('javascript:alert(1)'), '');
+  assert.equal(safeHttpUrl('http://example.com/a.jpg', { image: true }), '');
+  assert.equal(safeHttpUrl('file:///etc/passwd'), '');
+  assert.equal(safeHttpUrl('https://user:pass@example.com/'), '');
+  assert.equal(parseServingWeight('150 г'), 150);
+  assert.deepEqual(sanitizeNutrition({ kcal: 'abc', protein: -5, fat: 10 }), {
+    kcal: null,
+    protein: null,
+    fat: 10,
+    carbs: null,
+  });
+  assert.deepEqual(sanitizeNutrition({ kcal: 100, protein: 5 }), {
+    kcal: 100,
+    protein: 5,
+    fat: null,
+    carbs: null,
+  });
+});
+
+check('выбранные продукты выгружаются списком текстом', () => {
+  const text = formatSelectedProducts(
+    ['tomato', customProduct.id, 'unknown_product', 'tomato', 'eggs'],
+    [customProduct],
+  );
+  assert.equal(text, 'Помидор\nКокосовая стружка\nЯйца');
+  assert.equal(formatSelectedProducts([], [customProduct]), '');
+  assert.equal(formatSelectedProducts(['unknown_product'], []), '');
+});
+
+check('парсер продуктов понимает три примера и КБЖУ', () => {
+  assert.equal(PRODUCT_EXAMPLES.length, 3);
+  for (const example of PRODUCT_EXAMPLES) {
+    const result = parseProductListText(example.text);
+    assert.ok(result.items.length >= 3, `мало продуктов в «${example.title}»`);
+  }
+
+  const withKbju = parseProductListText(PRODUCT_EXAMPLES[1].text);
+  const cheese = withKbju.items.find((item) => item.name === 'Сыр');
+  assert.equal(cheese.matchedId, 'cheese');
+  assert.equal(cheese.nutrition.kcal, 364);
+
+  const product = parseProductFromHtml(
+    '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Творог 5%","nutrition":{"@type":"NutritionInformation","calories":"120 kcal","proteinContent":"17 g","fatContent":"5 g","carbohydrateContent":"2 g","servingSize":"100 g"}}</script>',
+    'https://example.com/product',
+  );
+  assert.equal(product.name, 'Творог 5%');
+  assert.equal(product.nutrition.kcal, 120);
+  assert.equal(product.sourceUrl, 'https://example.com/product');
+});
+
+check('рецепт из JSON-LD получает КБЖУ, автора и фото', () => {
+  const draft = parseRecipeFromHtml(
+    '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Recipe","name":"Сырники","recipeIngredient":["200 г творога","1 яйцо"],"recipeInstructions":["Смешайте.","Обжарьте."],"recipeYield":"2 порции","image":"https://example.com/a.jpg","author":{"@type":"Person","name":"Маша"},"nutrition":{"@type":"NutritionInformation","calories":"320 kcal","proteinContent":"20 g","fatContent":"12 g","carbohydrateContent":"35 g","servingSize":"150 g"}}</script>',
+  );
+  assert.equal(draft.title, 'Сырники');
+  assert.equal(draft.nutritionSource, 'site');
+  assert.equal(draft.nutritionPerServing.kcal, 320);
+  assert.equal(draft.portionWeight, 150);
+  assert.equal(draft.author, 'Маша');
+  assert.equal(draft.image, 'https://example.com/a.jpg');
+});
+
+check('рецепт без КБЖУ на сайте оценивается по ингредиентам', () => {
+  const draft = parseRecipeFromHtml(
+    '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Recipe","name":"Овсянка","recipeIngredient":["60 г овсяных хлопьев","200 мл молока","1 банан"],"recipeInstructions":["Варите."],"recipeYield":"1 порция"}</script>',
+  );
+  assert.equal(draft.nutritionSource, 'estimated');
+  assert.ok(draft.nutritionPerServing.kcal > 100);
+  assert.ok(draft.nutritionPer100g.kcal > 0);
+});
+
+check('обмен рецептом работает через ссылку и файл', async () => {
+  const recipe = {
+    id: 'share_test',
+    title: 'Тестовое блюдо',
+    emoji: '🍽️',
+    category: 'dinner',
+    time: 10,
+    servings: 1,
+    difficulty: 'easy',
+    description: 'Простое блюдо.',
+    equipment: [],
+    ingredients: [{ id: 'eggs', amount: '2 шт.' }],
+    steps: ['Смешайте.'],
+    tips: '',
+    tags: [],
+    custom: true,
+  };
+  const payload = buildRecipeShare(recipe);
+  assert.equal(payload.format, 'what-to-eat-recipe');
+  const parsed = parseRecipeShare(JSON.stringify(payload));
+  assert.equal(parsed.recipe.title, 'Тестовое блюдо');
+
+  const link = await createRecipeLink(recipe, undefined, 'https://example.com/app/');
+  assert.match(link, /#recipe=/);
+  const decoded = await decodeRecipeLink(link);
+  assert.equal(decoded.recipe.title, 'Тестовое блюдо');
+
+  const state = { customProducts: [], customRecipes: [] };
+  const imported = importRecipeShare(decoded, state);
+  assert.equal(imported.recipe.title, 'Тестовое блюдо');
+  assert.ok(imported.recipe.ingredients.some((item) => item.id === 'eggs'));
+
+  assert.throws(
+    () => parseRecipeShare('{"format":"other"}'),
+    /нет рецепта/,
+  );
+});
+
+check('CSP и загрузка фото запрещают опасные схемы', () => {
+  const html = read('index.html');
+  assert.match(html, /Content-Security-Policy/);
+  assert.match(html, /script-src 'self'/);
+  assert.match(html, /object-src 'none'/);
+  assert.match(html, /base-uri 'self'/);
+  assert.match(html, /form-action 'self'/);
+
+  assert.equal(imageMarkup('javascript:alert(1)', { fallback: '🍜' }), '');
+  assert.equal(imageMarkup('http://example.com/a.jpg', { fallback: '🍜' }), '');
+  const ok = imageMarkup('https://example.com/a.jpg', { fallback: '🍜' });
+  assert.match(ok, /data-fallback="🍜"/);
+  assert.match(ok, /no-referrer/);
+  assert.match(ok, /loading="lazy"/);
+});
+
+await Promise.all(pendingChecks);
 
 assert.ok(CATEGORY_BY_ID.veg);
 assert.ok(APPLIANCES.length >= 8);
