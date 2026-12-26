@@ -4,12 +4,14 @@ import {
   INGREDIENT_BY_ID,
   buildIngredientMap,
   getSelectableIngredients,
+  resolveSelectedProductId,
 } from '../data/ingredients.js';
 import { CATEGORY_META, RECIPE_BY_ID } from '../data/recipes.js';
 import { normalize } from './search.js';
 import { makeId } from './ids.js';
 import { DEFAULT_UTILITIES } from './constraints.js';
 import { safeHttpUrl } from './import-guard.js';
+import { normalizeRecipeSourceType } from './recipe-source.js';
 
 export const STORAGE_KEY = 'what-to-eat:v3';
 export const PREVIOUS_STORAGE_KEY = 'what-to-eat:v2';
@@ -214,7 +216,7 @@ function sanitizeCustomProducts(raw) {
       id,
       name,
       emoji: cleanEmoji(item.emoji, '🛒'),
-      category: CATEGORY_IDS.has(item.category) ? item.category : 'grocery',
+      category: CATEGORY_IDS.has(item.category) ? item.category : 'sweets',
       aliases: cleanList(item.aliases),
       tags: cleanList(item.tags),
       stock: Boolean(item.stock),
@@ -308,6 +310,12 @@ function sanitizeCustomRecipes(raw, ingredientById) {
     while (!id || seenIds.has(id)) id = makeId('custom_recipe');
     seenIds.add(id);
 
+    const sourceUrl = safeHttpUrl(item.sourceUrl, { maxLength: 1000 });
+    const sourceName = cleanString(item.sourceName, 120);
+    const explicitSourceType = normalizeRecipeSourceType(item.sourceType);
+    const sourceType =
+      explicitSourceType || (sourceUrl || sourceName ? 'imported' : 'custom');
+
     recipes.push({
       id,
       title,
@@ -332,6 +340,7 @@ function sanitizeCustomRecipes(raw, ingredientById) {
       tips: cleanString(item.tips, 500),
       tags: [...new Set([...cleanList(item.tags), 'своё'])],
       custom: true,
+      sourceType,
       ...(sanitizeNutrition(item.nutritionPer100g)
         ? { nutritionPer100g: sanitizeNutrition(item.nutritionPer100g) }
         : {}),
@@ -357,13 +366,9 @@ function sanitizeCustomRecipes(raw, ingredientById) {
       ...(safeHttpUrl(item.image, { image: true, maxLength: 800 })
         ? { image: safeHttpUrl(item.image, { image: true, maxLength: 800 }) }
         : {}),
-      ...(safeHttpUrl(item.sourceUrl, { maxLength: 1000 })
-        ? { sourceUrl: safeHttpUrl(item.sourceUrl, { maxLength: 1000 }) }
-        : {}),
-      ...(cleanString(item.sourceName, 120)
-        ? { sourceName: cleanString(item.sourceName, 120) }
-        : {}),
-      ...(cleanString(item.author, 120)
+      ...(sourceType === 'imported' && sourceUrl ? { sourceUrl } : {}),
+      ...(sourceType === 'imported' && sourceName ? { sourceName } : {}),
+      ...(sourceType === 'imported' && cleanString(item.author, 120)
         ? { author: cleanString(item.author, 120) }
         : {}),
       ...(cleanString(item.cuisine, 40)
@@ -388,7 +393,21 @@ export function sanitizeState(raw) {
   );
 
   const appliances = uniqueKnownIds(source.appliances, APPLIANCE_IDS);
-  const products = uniqueKnownIds(source.products, selectableIds);
+  const rawProducts = Array.isArray(source.products) ? source.products : null;
+  const products = rawProducts
+    ? [
+        ...new Set(
+          rawProducts
+            .map((id) => {
+              if (typeof id !== 'string') return null;
+              if (selectableIds.has(id)) return id;
+              const resolved = resolveSelectedProductId(id, customProducts);
+              return resolved && selectableIds.has(resolved) ? resolved : null;
+            })
+            .filter(Boolean),
+        ),
+      ]
+    : null;
   const customRecipes = sanitizeCustomRecipes(
     source.customRecipes,
     ingredientById,

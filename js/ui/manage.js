@@ -4,6 +4,8 @@ import {
   CATEGORY_BY_ID,
   buildIngredientMap,
   getIngredientCatalog,
+  isHiddenBaseProduct,
+  resolveHiddenProduct,
 } from '../data/ingredients.js';
 import { CATEGORY_META, RECIPES } from '../data/recipes.js';
 import {
@@ -23,6 +25,7 @@ import {
 import {
   PRODUCT_EXAMPLES,
   fetchProductFromUrl,
+  guessProductCategory,
   parseProductListText,
 } from '../core/product-import.js';
 import {
@@ -662,7 +665,10 @@ function stepRowMarkup(step = '') {
 
 function ingredientOptionsMarkup(selectedId) {
   const state = getState();
-  const catalog = getIngredientCatalog(state.customProducts ?? []);
+  const catalog = getIngredientCatalog(state.customProducts ?? []).filter(
+    (ingredient) =>
+      !isHiddenBaseProduct(ingredient.id) || ingredient.id === selectedId,
+  );
   const groups = CATEGORIES.map((category) => {
     const items = catalog.filter((ingredient) => ingredient.category === category.id);
     if (!items.length) return '';
@@ -706,7 +712,7 @@ function saveProduct(form) {
   const id = String(data.get('id') ?? '');
   const name = cleanInput(data.get('name'));
   const emoji = cleanInput(data.get('emoji')) || '🛒';
-  const category = String(data.get('category') ?? 'grocery');
+  const category = String(data.get('category') ?? 'sweets');
   const aliases = parseList(data.get('aliases'));
   const tags = parseList(data.get('tags'));
   const waterSource = data.get('waterSource') === 'on';
@@ -903,6 +909,9 @@ function saveRecipe(form) {
     tips: cleanInput(data.get('tips')),
     tags: [...new Set([...(existing?.tags ?? []), 'своё'])],
     custom: true,
+    sourceType:
+      existing?.sourceType ||
+      (existing?.sourceUrl || existing?.sourceName ? 'imported' : 'custom'),
     ...(hasNutrition ? { nutritionPer100g: nutrition } : {}),
     ...(keptServingNutrition
       ? { nutritionPerServing: keptServingNutrition }
@@ -1225,11 +1234,17 @@ function saveImportedProducts(form) {
     if (!selected.has(index)) continue;
 
     const map = buildIngredientMap(customProducts);
+    const visibleCatalog = getIngredientCatalog(customProducts);
     let product = item.matchedId ? map[item.matchedId] : null;
+    if (product && isHiddenBaseProduct(product.id)) {
+      const replacement = resolveHiddenProduct(product.id, customProducts);
+      product = replacement ? map[replacement.id] ?? replacement : null;
+    }
     if (!product) {
-      product = Object.values(map).find(
-        (entry) => normalize(entry.name) === normalize(item.name),
-      );
+      product =
+        visibleCatalog.find(
+          (entry) => normalize(entry.name) === normalize(item.name),
+        ) ?? null;
     }
 
     if (!product) {
@@ -1578,17 +1593,30 @@ function saveImportedRecipe(form) {
   for (const item of importDraft.unmatched) {
     if (!checkedRaw.has(item.rawName)) continue;
 
-    const existing = Object.values(ingredientById).find(
+    const existingVisible = getIngredientCatalog(
+      state.customProducts ?? [],
+    ).find(
       (product) => normalize(product.name) === normalize(item.rawName),
     );
+    const existingHidden = Object.values(ingredientById).find(
+      (product) =>
+        isHiddenBaseProduct(product.id) &&
+        normalize(product.name) === normalize(item.rawName),
+    );
+    const existing = existingVisible
+      ? ingredientById[existingVisible.id] ?? existingVisible
+      : existingHidden
+        ? resolveHiddenProduct(existingHidden.id, state.customProducts ?? [])
+        : null;
 
     let product = existing;
     if (!product) {
+      const category = guessProductCategory(item.rawName);
       product = {
         id: makeId('custom_product'),
         name: item.rawName,
-        emoji: '🛒',
-        category: 'grocery',
+        emoji: CATEGORY_BY_ID[category]?.emoji ?? '🛒',
+        category,
         aliases: [],
         tags: ['импорт'],
         stock: false,
@@ -1624,8 +1652,10 @@ function saveImportedRecipe(form) {
     return;
   }
 
+  const importedSourceType = importDraft.sourceType || 'imported';
   const recipe = {
     id: makeId('custom_recipe'),
+    sourceType: importedSourceType,
     title,
     emoji: cleanInput(data.get('emoji')) || '🍽️',
     category: CATEGORY_META[data.get('category')] ? data.get('category') : 'dinner',
@@ -1648,9 +1678,15 @@ function saveImportedRecipe(form) {
     tags: ['импорт', 'своё'],
     custom: true,
     ...(importDraft.image ? { image: importDraft.image } : {}),
-    ...(importDraft.sourceUrl ? { sourceUrl: importDraft.sourceUrl } : {}),
-    ...(importDraft.sourceName ? { sourceName: importDraft.sourceName } : {}),
-    ...(importDraft.author ? { author: importDraft.author } : {}),
+    ...(importedSourceType === 'imported' && importDraft.sourceUrl
+      ? { sourceUrl: importDraft.sourceUrl }
+      : {}),
+    ...(importedSourceType === 'imported' && importDraft.sourceName
+      ? { sourceName: importDraft.sourceName }
+      : {}),
+    ...(importedSourceType === 'imported' && importDraft.author
+      ? { author: importDraft.author }
+      : {}),
     ...(importDraft.cuisine ? { cuisine: importDraft.cuisine } : {}),
     ...(importDraft.nutritionPer100g
       ? { nutritionPer100g: importDraft.nutritionPer100g }

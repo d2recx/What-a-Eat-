@@ -1399,12 +1399,33 @@ h2 {
   height: 14px;
 }
 
+.recipe-category-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .recipe-category {
   color: var(--orange);
   font-size: 0.66rem;
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.recipe-source-badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.63rem;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .recipe-title {
@@ -3646,16 +3667,28 @@ h2 {
   --cat-ink: #9a4a2b;
 }
 
-.category-grocery {
-  --cat-bg: #efe8f6;
-  --cat-bg-2: #fbf8fe;
+.category-sauces {
+  --cat-bg: #f0e8f5;
+  --cat-bg-2: #fbf8fd;
   --cat-ink: #68428d;
+}
+
+.category-sweets {
+  --cat-bg: #f9ece4;
+  --cat-bg-2: #fff9f5;
+  --cat-ink: #8a4a2f;
 }
 
 .category-drinks {
   --cat-bg: #e6f1f4;
   --cat-bg-2: #f7fcfd;
   --cat-ink: #316771;
+}
+
+.category-frozen {
+  --cat-bg: #e4f1f7;
+  --cat-bg-2: #f7fcff;
+  --cat-ink: #2f5f7a;
 }
 
 .catalog-categories {
@@ -4803,13 +4836,21 @@ h2 {
   flex: none;
 }
 
+.dialog-source-block {
+  margin-top: 12px;
+}
+
 .dialog-source {
   display: flex;
   align-items: flex-start;
   gap: 7px;
-  margin: 12px 0 0;
+  margin: 8px 0 0;
   color: var(--muted);
   font-size: 0.76rem;
+}
+
+.dialog-source strong {
+  color: var(--ink);
 }
 
 .dialog-source a {

@@ -1,5 +1,5 @@
 import { RECIPES } from '../data/recipes.js';
-import { buildIngredientMap } from '../data/ingredients.js';
+import { buildIngredientMap, hiddenBaseFamilies } from '../data/ingredients.js';
 import {
   getAvailableAppliances,
   getWaterSource,
@@ -48,9 +48,24 @@ function toIngredientEntry(ingredient, ingredientById) {
  * Например, целая курица закрывает грудку, бёдра, крылья и голени.
  */
 export function findCoveringProduct(ingredientId, selectedProducts, ingredientById) {
+  // Скрытый базовый продукт (например, «Помидор») можно закрыть любым
+  // выбранным вариантом из разрешённых семейств: «Томаты черри»,
+  // «Томаты розовые» и т. п. Конкретные продукты так не подменяются.
+  const families = hiddenBaseFamilies(ingredientId);
+
   for (const productId of selectedProducts) {
     const product = ingredientById[productId];
-    if (Array.isArray(product?.provides) && product.provides.includes(ingredientId)) {
+    if (!product) continue;
+
+    if (Array.isArray(product.provides) && product.provides.includes(ingredientId)) {
+      return product;
+    }
+
+    if (
+      families.length &&
+      product.variationGroup &&
+      families.includes(product.variationGroup)
+    ) {
       return product;
     }
   }

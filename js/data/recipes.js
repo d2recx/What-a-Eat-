@@ -1095,13 +1095,147 @@ const BASE_RECIPES = [
 ];
 
 /**
+ * Базовые подробные рецепты становятся первыми вариантами подходящих
+ * семейств блюд. Уникальные рецепты остаются отдельными карточками.
+ */
+const BASE_RECIPE_VARIATIONS = {
+  greek_salad: {
+    variationGroup: 'salad_cheese',
+    variationGroupTitle: 'Салаты с сыром',
+    variationLabel: 'Греческий',
+  },
+  bean_corn_salad: {
+    variationGroup: 'salad_canned',
+    variationGroupTitle: 'Салаты с консервами и овощами',
+    variationLabel: 'Из фасоли и кукурузы',
+  },
+  fruit_salad: {
+    variationGroup: 'fruit_bowl',
+    variationGroupTitle: 'Фруктовые боулы',
+    variationLabel: 'Фруктовый с йогуртом',
+  },
+  yogurt_bowl: {
+    variationGroup: 'fruit_bowl',
+    variationGroupTitle: 'Фруктовые боулы',
+    variationLabel: 'Йогурт с бананом и орехами',
+  },
+  peanut_sandwich: {
+    variationGroup: 'sandwich',
+    variationGroupTitle: 'Бутерброды и роллы',
+    variationLabel: 'С арахисовой пастой и бананом',
+  },
+  lavash_roll: {
+    variationGroup: 'sandwich',
+    variationGroupTitle: 'Бутерброды и роллы',
+    variationLabel: 'Лаваш с ветчиной и сыром',
+  },
+  canned_fish_toast: {
+    variationGroup: 'sandwich',
+    variationGroupTitle: 'Бутерброды и роллы',
+    variationLabel: 'С рыбными консервами',
+  },
+  avocado_toast: {
+    variationGroup: 'sandwich',
+    variationGroupTitle: 'Бутерброды и роллы',
+    variationLabel: 'С авокадо и яйцом',
+  },
+  berry_smoothie: {
+    variationGroup: 'smoothie',
+    variationGroupTitle: 'Смузи',
+    variationLabel: 'Банан, ягоды и йогурт',
+  },
+  overnight_oats: {
+    variationGroup: 'lazy_breakfast',
+    variationGroupTitle: 'Ленивые завтраки',
+    variationLabel: 'Овсянка на кефире с ягодами',
+  },
+  oatmeal_banana: {
+    variationGroup: 'porridge',
+    variationGroupTitle: 'Каши',
+    variationLabel: 'Овсяная с бананом и орехами',
+  },
+  couscous_apple: {
+    variationGroup: 'porridge',
+    variationGroupTitle: 'Каши',
+    variationLabel: 'Кускус с яблоком и изюмом',
+  },
+  mug_omelet: {
+    variationGroup: 'omelet',
+    variationGroupTitle: 'Омлеты',
+    variationLabel: 'В кружке с сыром',
+  },
+  cheese_omelet: {
+    variationGroup: 'omelet',
+    variationGroupTitle: 'Омлеты',
+    variationLabel: 'С сыром и зеленью',
+  },
+  pasta_tomato: {
+    variationGroup: 'pasta_mushroom_veg',
+    variationGroupTitle: 'Паста с овощами и грибами',
+    variationLabel: 'С томатным соусом',
+  },
+  sausages_pasta: {
+    variationGroup: 'pasta_chicken_meat',
+    variationGroupTitle: 'Паста с курицей и мясом',
+    variationLabel: 'С сосисками и сыром',
+  },
+  shrimp_pasta: {
+    variationGroup: 'pasta_fish',
+    variationGroupTitle: 'Паста с рыбой и морепродуктами',
+    variationLabel: 'С креветками и томатами',
+  },
+  chicken_soup: {
+    variationGroup: 'soup_chicken',
+    variationGroupTitle: 'Куриные супы',
+    variationLabel: 'С картофелем и зеленью',
+  },
+  lentil_soup: {
+    variationGroup: 'soup_mushroom_legume',
+    variationGroupTitle: 'Грибные и бобовые супы',
+    variationLabel: 'Чечевичный с томатом',
+  },
+  oven_chicken_veg: {
+    variationGroup: 'baked',
+    variationGroupTitle: 'Блюда в духовке',
+    variationLabel: 'Курица с овощами',
+  },
+  baked_fish: {
+    variationGroup: 'baked',
+    variationGroupTitle: 'Блюда в духовке',
+    variationLabel: 'Рыба с лимоном',
+  },
+  cottage_bake: {
+    variationGroup: 'casserole',
+    variationGroupTitle: 'Запеканки',
+    variationLabel: 'Творожная с изюмом',
+  },
+  buckwheat_mushrooms: {
+    variationGroup: 'side',
+    variationGroupTitle: 'Гарниры',
+    variationLabel: 'Гречка с грибами и луком',
+  },
+  instant_noodle_soup: {
+    variationGroup: 'instant',
+    variationGroupTitle: 'Быстрые перекусы',
+    variationLabel: 'С яйцом и овощами',
+  },
+};
+
+/**
  * Дополняем рецепты КБЖУ, весом порции, условиями хранения и картинкой.
  * Если данных нет, остаются безопасные значения по умолчанию.
  */
 export const RECIPES = [...BASE_RECIPES, ...EXTRA_RECIPES].map((recipe) => {
   const extra = RECIPE_INFO[recipe.id] ?? {};
+  const variation = BASE_RECIPE_VARIATIONS[recipe.id] ?? {};
+  const isGenerated = String(recipe.id).startsWith('x_');
   return {
+    ...variation,
     ...recipe,
+    sourceType:
+      recipe.sourceType || (isGenerated ? 'template' : 'app'),
+    nutritionSource:
+      recipe.nutritionSource || (isGenerated ? 'estimated' : 'manual'),
     nutritionPer100g: extra.nutritionPer100g ?? recipe.nutritionPer100g ?? null,
     portionWeight: extra.portionWeight ?? recipe.portionWeight ?? null,
     storage:

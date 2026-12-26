@@ -5,6 +5,8 @@ import {
   CATEGORY_DESCRIPTION,
 } from './product-info.js';
 import { EXTRA_PRODUCTS } from './extra-products.js';
+import { productEmoji } from './emoji.js';
+import { HIDDEN_BASE_PRODUCTS } from './product-aliases.js';
 
 /**
  * Справочник продуктов.
@@ -25,8 +27,10 @@ export const CATEGORIES = [
   { id: 'grains', name: 'Крупы, макароны, бобовые', emoji: '🌾' },
   { id: 'bakery', name: 'Хлеб и выпечка', emoji: '🍞' },
   { id: 'canned', name: 'Консервы и соленья', emoji: '🥫' },
-  { id: 'grocery', name: 'Соусы, масла, специи, бакалея', emoji: '🧂' },
-  { id: 'drinks', name: 'Напитки и полуфабрикаты', emoji: '🥤' },
+  { id: 'sauces', name: 'Соусы, масла и специи', emoji: '🫙' },
+  { id: 'sweets', name: 'Сладости, орехи и бакалея', emoji: '🍬' },
+  { id: 'drinks', name: 'Напитки', emoji: '🥤' },
+  { id: 'frozen', name: 'Заморозка и полуфабрикаты', emoji: '🧊' },
 ];
 
 const BASE_INGREDIENTS = [
@@ -40,8 +44,8 @@ const BASE_INGREDIENTS = [
   { id: 'bell_pepper', name: 'Перец болгарский', emoji: '🌶️', category: 'veg', aliases: ['сладкий перец', 'перец', 'болгарский перец'], tags: ['салат', 'зажарка'] },
   { id: 'mushroom', name: 'Шампиньоны', emoji: '🍄', category: 'veg', aliases: ['грибы', 'шампиньон', 'вешенки'], tags: ['жарка', 'суп'] },
   { id: 'greens', name: 'Зелень', emoji: '🌿', category: 'veg', aliases: ['укроп', 'петрушка', 'зеленый лук', 'зелёный лук', 'базилик', 'кинза', 'рукола'], tags: ['салат', 'украшение'] },
-  { id: 'avocado', name: 'Авокадо', emoji: '🥑', category: 'veg', aliases: ['авокадо спелое'], tags: ['тост', 'салат'] },
-  { id: 'lemon', name: 'Лимон', emoji: '🍋', category: 'veg', aliases: ['лимонный сок', 'лимон свежий'], tags: ['заправка', 'рыба'] },
+  { id: 'avocado', name: 'Авокадо', emoji: '🥑', category: 'fruit', aliases: ['авокадо спелое'], tags: ['тост', 'салат'] },
+  { id: 'lemon', name: 'Лимон', emoji: '🍋', category: 'fruit', aliases: ['лимонный сок', 'лимон свежий'], tags: ['заправка', 'рыба'] },
   { id: 'chili', name: 'Перец чили', emoji: '🌶️', category: 'veg', aliases: ['острый перец', 'чили', 'перец острый'], tags: ['острое'] },
   { id: 'cabbage', name: 'Капуста', emoji: '🥬', category: 'veg', aliases: ['белокочанная капуста', 'капуста белая'], tags: ['салат', 'суп', 'тушение'] },
   { id: 'broccoli', name: 'Брокколи', emoji: '🥦', category: 'veg', aliases: ['брокколи свежая'], tags: ['гарнир', 'запекание'] },
@@ -151,25 +155,25 @@ const BASE_INGREDIENTS = [
   { id: 'sun_dried_tomatoes', name: 'Томаты вяленые', emoji: '🍅', category: 'canned', aliases: ['вяленые томаты', 'сушёные помидоры'], tags: ['паста', 'закуска', 'запас'], stock: true },
 
   // ---------- Соусы, масла, специи, бакалея ----------
-  { id: 'soy_sauce', name: 'Соевый соус', emoji: '🍶', category: 'grocery', aliases: ['соевый'], tags: ['азиатское', 'соус'] },
-  { id: 'ketchup', name: 'Кетчуп', emoji: '🍅', category: 'grocery', aliases: ['томатный кетчуп'], tags: ['соус', 'быстро'] },
-  { id: 'mayonnaise', name: 'Майонез', emoji: '🥣', category: 'grocery', aliases: ['майонезный соус', 'майо'], tags: ['соус', 'салат'] },
-  { id: 'mustard', name: 'Горчица', emoji: '🌭', category: 'grocery', aliases: ['горчичный соус'], tags: ['соус'] },
-  { id: 'vinegar', name: 'Уксус', emoji: '🍶', category: 'grocery', aliases: ['столовый уксус', 'яблочный уксус'], tags: ['маринад', 'заправка'] },
-  { id: 'honey', name: 'Мёд', emoji: '🍯', category: 'grocery', aliases: ['мед'], tags: ['десерт', 'завтрак'] },
-  { id: 'peanut_butter', name: 'Арахисовая паста', emoji: '🥜', category: 'grocery', aliases: ['паста арахисовая', 'peanut butter'], tags: ['бутерброд', 'завтрак'] },
-  { id: 'nuts', name: 'Орехи', emoji: '🥜', category: 'grocery', aliases: ['грецкие орехи', 'миндаль', 'фундук', 'кешью', 'семечки'], tags: ['перекус', 'салат', 'десерт'] },
-  { id: 'raisins', name: 'Изюм', emoji: '🍇', category: 'grocery', aliases: ['сушёный виноград', 'кишмиш'], tags: ['выпечка', 'каша', 'десерт'] },
-  { id: 'sesame', name: 'Кунжут', emoji: '🌾', category: 'grocery', aliases: ['семена кунжута', 'кунжутное семя'], tags: ['посыпка', 'азиатское'] },
-  { id: 'broth_cube', name: 'Бульонный кубик', emoji: '🧂', category: 'grocery', aliases: ['бульон', 'кубик бульонный', 'приправа бульон'], tags: ['суп', 'запас'], stock: true },
-  { id: 'coconut_milk', name: 'Кокосовое молоко', emoji: '🥥', category: 'grocery', aliases: ['кокосовые сливки', 'молоко кокосовое'], tags: ['карри', 'азиатское', 'запас'], stock: true },
-  { id: 'chocolate', name: 'Шоколад', emoji: '🍫', category: 'grocery', aliases: ['тёмный шоколад', 'плитка шоколада'], tags: ['десерт', 'перекус'] },
-  { id: 'cocoa', name: 'Какао', emoji: '🍫', category: 'grocery', aliases: ['какао-порошок', 'порошок какао'], tags: ['выпечка', 'напиток'] },
-  { id: 'salt', name: 'Соль', emoji: '🧂', category: 'grocery', pantry: true, aliases: ['поваренная соль'], tags: ['база'] },
-  { id: 'pepper', name: 'Перец чёрный', emoji: '🌶️', category: 'grocery', pantry: true, aliases: ['чёрный перец', 'перец молотый'], tags: ['база'] },
-  { id: 'oil', name: 'Масло растительное', emoji: '🧴', category: 'grocery', pantry: true, aliases: ['растительное масло', 'подсолнечное масло', 'оливковое масло'], tags: ['база'] },
-  { id: 'sugar', name: 'Сахар', emoji: '🍬', category: 'grocery', pantry: true, aliases: ['сахарный песок', 'сахар-песок'], tags: ['база'] },
-  { id: 'spices', name: 'Специи', emoji: '🧂', category: 'grocery', pantry: true, aliases: ['приправы', 'паприка', 'куркума', 'лавровый лист', 'орегано'], tags: ['база'] },
+  { id: 'soy_sauce', name: 'Соевый соус', emoji: '🍶', category: 'sauces', aliases: ['соевый'], tags: ['азиатское', 'соус'] },
+  { id: 'ketchup', name: 'Кетчуп', emoji: '🍅', category: 'sauces', aliases: ['томатный кетчуп'], tags: ['соус', 'быстро'] },
+  { id: 'mayonnaise', name: 'Майонез', emoji: '🥣', category: 'sauces', aliases: ['майонезный соус', 'майо'], tags: ['соус', 'салат'] },
+  { id: 'mustard', name: 'Горчица', emoji: '🌭', category: 'sauces', aliases: ['горчичный соус'], tags: ['соус'] },
+  { id: 'vinegar', name: 'Уксус', emoji: '🍶', category: 'sauces', aliases: ['столовый уксус', 'яблочный уксус'], tags: ['маринад', 'заправка'] },
+  { id: 'honey', name: 'Мёд', emoji: '🍯', category: 'sweets', aliases: ['мед'], tags: ['десерт', 'завтрак'] },
+  { id: 'peanut_butter', name: 'Арахисовая паста', emoji: '🥜', category: 'sweets', aliases: ['паста арахисовая', 'peanut butter'], tags: ['бутерброд', 'завтрак'] },
+  { id: 'nuts', name: 'Орехи', emoji: '🥜', category: 'sweets', aliases: ['грецкие орехи', 'миндаль', 'фундук', 'кешью', 'семечки'], tags: ['перекус', 'салат', 'десерт'] },
+  { id: 'raisins', name: 'Изюм', emoji: '🍇', category: 'sweets', aliases: ['сушёный виноград', 'кишмиш'], tags: ['выпечка', 'каша', 'десерт'] },
+  { id: 'sesame', name: 'Кунжут', emoji: '🌾', category: 'sweets', aliases: ['семена кунжута', 'кунжутное семя'], tags: ['посыпка', 'азиатское'] },
+  { id: 'broth_cube', name: 'Бульонный кубик', emoji: '🧂', category: 'sauces', aliases: ['бульон', 'кубик бульонный', 'приправа бульон'], tags: ['суп', 'запас'], stock: true },
+  { id: 'coconut_milk', name: 'Кокосовое молоко', emoji: '🥥', category: 'sauces', aliases: ['кокосовые сливки', 'молоко кокосовое'], tags: ['карри', 'азиатское', 'запас'], stock: true },
+  { id: 'chocolate', name: 'Шоколад', emoji: '🍫', category: 'sweets', aliases: ['тёмный шоколад', 'плитка шоколада'], tags: ['десерт', 'перекус'] },
+  { id: 'cocoa', name: 'Какао', emoji: '🍫', category: 'sweets', aliases: ['какао-порошок', 'порошок какао'], tags: ['выпечка', 'напиток'] },
+  { id: 'salt', name: 'Соль', emoji: '🧂', category: 'sauces', pantry: true, aliases: ['поваренная соль'], tags: ['база'] },
+  { id: 'pepper', name: 'Перец чёрный', emoji: '🌶️', category: 'sauces', pantry: true, aliases: ['чёрный перец', 'перец молотый'], tags: ['база'] },
+  { id: 'oil', name: 'Масло растительное', emoji: '🫒', category: 'sauces', pantry: true, aliases: ['растительное масло', 'подсолнечное масло', 'оливковое масло'], tags: ['база'] },
+  { id: 'sugar', name: 'Сахар', emoji: '🍬', category: 'sweets', pantry: true, aliases: ['сахарный песок', 'сахар-песок'], tags: ['база'] },
+  { id: 'spices', name: 'Специи', emoji: '🧂', category: 'sauces', pantry: true, aliases: ['приправы', 'паприка', 'куркума', 'лавровый лист', 'орегано'], tags: ['база'] },
 
   // ---------- Напитки и полуфабрикаты ----------
   { id: 'bottled_water', name: 'Вода питьевая', emoji: '💧', category: 'drinks', aliases: ['бутилированная вода', 'вода в бутылках', 'запас воды', 'питьевая вода'], tags: ['запас', 'вода'], stock: true, waterSource: true },
@@ -178,12 +182,12 @@ const BASE_INGREDIENTS = [
   { id: 'lemonade', name: 'Лимонад', emoji: '🥤', category: 'drinks', aliases: ['сладкая газировка', 'газированный напиток'], tags: ['напиток'] },
   { id: 'tea', name: 'Чай', emoji: '🍵', category: 'drinks', aliases: ['чайный пакетик', 'чёрный чай', 'зелёный чай'], tags: ['напиток', 'запас'], stock: true },
   { id: 'coffee', name: 'Кофе', emoji: '☕', category: 'drinks', aliases: ['растворимый кофе', 'кофе молотый'], tags: ['напиток', 'запас'], stock: true },
-  { id: 'frozen_veg', name: 'Овощная смесь', emoji: '🧊', category: 'drinks', aliases: ['замороженные овощи', 'овощи заморозка', 'овощная смесь'], tags: ['заморозка', 'полуфабрикат'] },
-  { id: 'frozen_dumplings', name: 'Пельмени', emoji: '🥟', category: 'drinks', aliases: ['замороженные пельмени', 'вареники', 'пельмени замороженные'], tags: ['заморозка', 'полуфабрикат', 'быстро'] },
-  { id: 'frozen_berries', name: 'Замороженные ягоды', emoji: '🍓', category: 'drinks', aliases: ['ягоды заморозка', 'замороженная клубника'], tags: ['заморозка', 'смузи'] },
-  { id: 'ice_cream', name: 'Мороженое', emoji: '🍨', category: 'drinks', aliases: ['пломбир', 'мороженое сливочное'], tags: ['десерт', 'заморозка'] },
-  { id: 'frozen_pizza', name: 'Замороженная пицца', emoji: '🍕', category: 'drinks', aliases: ['пицца замороженная', 'полуфабрикат пицца'], tags: ['полуфабрикат', 'быстро'] },
-  { id: 'instant_noodles', name: 'Лапша быстрого приготовления', emoji: '🍜', category: 'drinks', aliases: ['бомж-пакет', 'лапша в стакане', 'инстант-лапша'], tags: ['запас', 'полуфабрикат', 'быстро'], stock: true },
+  { id: 'frozen_veg', name: 'Овощная смесь', emoji: '🥦', category: 'frozen', aliases: ['замороженные овощи', 'овощи заморозка', 'овощная смесь'], tags: ['заморозка', 'полуфабрикат'] },
+  { id: 'frozen_dumplings', name: 'Пельмени', emoji: '🥟', category: 'frozen', aliases: ['замороженные пельмени', 'вареники', 'пельмени замороженные'], tags: ['заморозка', 'полуфабрикат', 'быстро'] },
+  { id: 'frozen_berries', name: 'Замороженные ягоды', emoji: '🫐', category: 'frozen', aliases: ['ягоды заморозка', 'замороженная клубника'], tags: ['заморозка', 'смузи'] },
+  { id: 'ice_cream', name: 'Мороженое', emoji: '🍨', category: 'frozen', aliases: ['пломбир', 'мороженое сливочное'], tags: ['десерт', 'заморозка'] },
+  { id: 'frozen_pizza', name: 'Замороженная пицца', emoji: '🍕', category: 'frozen', aliases: ['пицца замороженная', 'полуфабрикат пицца'], tags: ['полуфабрикат', 'быстро'] },
+  { id: 'instant_noodles', name: 'Лапша быстрого приготовления', emoji: '🍜', category: 'frozen', aliases: ['бомж-пакет', 'лапша в стакане', 'инстант-лапша'], tags: ['запас', 'полуфабрикат', 'быстро'], stock: true },
 ];
 
 /**
@@ -194,7 +198,7 @@ export const INGREDIENTS = [...BASE_INGREDIENTS, ...EXTRA_PRODUCTS].map(
   (ingredient) => {
     const extra = PRODUCT_INFO[ingredient.id] ?? {};
     const units = PRODUCT_UNITS[ingredient.id] ?? {};
-    return {
+    const merged = {
       ...ingredient,
       ...extra,
       ...units,
@@ -209,6 +213,8 @@ export const INGREDIENTS = [...BASE_INGREDIENTS, ...EXTRA_PRODUCTS].map(
         CATEGORY_DESCRIPTION[ingredient.category] ||
         'Информация о продукте.',
     };
+    merged.emoji = productEmoji(merged);
+    return merged;
   },
 );
 
@@ -220,14 +226,27 @@ export const CATEGORY_BY_ID = Object.fromEntries(
   CATEGORIES.map((category) => [category.id, category]),
 );
 
-/** Продукты, которые показываем в выборе (без базовой кладовки). */
+/** Скрытые базовые дубли не показываются в каталоге и выборе. */
+export function isHiddenBaseProduct(id) {
+  return Object.prototype.hasOwnProperty.call(HIDDEN_BASE_PRODUCTS, id);
+}
+
+export function hiddenBaseFamilies(id) {
+  return HIDDEN_BASE_PRODUCTS[id]?.families ?? [];
+}
+
+/** Продукты, которые показываем в выборе (без кладовки и скрытых дублей). */
 export const SELECTABLE_INGREDIENTS = INGREDIENTS.filter(
-  (ingredient) => !ingredient.pantry,
+  (ingredient) =>
+    !ingredient.pantry && !isHiddenBaseProduct(ingredient.id),
 );
 
-/** Полный каталог: встроенные продукты + продукты пользователя. */
+/** Полный каталог: видимые встроенные продукты + продукты пользователя. */
 export function getIngredientCatalog(customProducts = []) {
-  return [...INGREDIENTS, ...customProducts];
+  return [
+    ...INGREDIENTS.filter((ingredient) => !isHiddenBaseProduct(ingredient.id)),
+    ...customProducts,
+  ];
 }
 
 /** Каталог, доступный для выбора на шаге продуктов. */
@@ -235,6 +254,35 @@ export function getSelectableIngredients(customProducts = []) {
   return getIngredientCatalog(customProducts).filter(
     (ingredient) => !ingredient.pantry,
   );
+}
+
+/**
+ * Ищет выбираемый продукт, который может заменить скрытый базовый id.
+ * Например, старый выбор «Помидор» превращается в «Томаты черри».
+ */
+export function resolveHiddenProduct(id, customProducts = []) {
+  if (!isHiddenBaseProduct(id)) {
+    return INGREDIENT_BY_ID[id] ?? null;
+  }
+  const families = new Set(hiddenBaseFamilies(id));
+  const catalog = getSelectableIngredients(customProducts);
+  return (
+    catalog.find(
+      (ingredient) =>
+        ingredient.variationGroup && families.has(ingredient.variationGroup),
+    ) ??
+    catalog.find((ingredient) => families.has(ingredient.id)) ??
+    null
+  );
+}
+
+/**
+ * Превращает сохранённый старый выбор в видимый продукт каталога.
+ * Возвращает исходный id, если он не скрытый.
+ */
+export function resolveSelectedProductId(id, customProducts = []) {
+  if (!isHiddenBaseProduct(id)) return id;
+  return resolveHiddenProduct(id, customProducts)?.id ?? null;
 }
 
 export function buildIngredientMap(customProducts = []) {

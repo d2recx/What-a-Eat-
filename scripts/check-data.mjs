@@ -10,7 +10,19 @@ import {
   INGREDIENT_BY_ID,
   INGREDIENTS,
   SELECTABLE_INGREDIENTS,
+  getIngredientCatalog,
+  getSelectableIngredients,
+  hiddenBaseFamilies,
+  isHiddenBaseProduct,
+  resolveHiddenProduct,
+  resolveSelectedProductId,
 } from '../js/data/ingredients.js';
+import { HIDDEN_BASE_PRODUCTS } from '../js/data/product-aliases.js';
+import { productEmoji, recipeEmoji } from '../js/data/emoji.js';
+import {
+  inferRecipeSourceType,
+  recipeSourceInfo,
+} from '../js/core/recipe-source.js';
 import {
   RECIPES,
   CATEGORY_META,
@@ -37,7 +49,9 @@ import {
 } from '../js/core/recipe-import.js';
 import {
   PRODUCT_EXAMPLES,
+  guessProductCategory,
   parseProductFromHtml,
+  parseProductLine,
   parseProductListText,
 } from '../js/core/product-import.js';
 import { formatSelectedProducts } from '../js/core/product-list.js';
@@ -128,10 +142,22 @@ function idsFrom(html) {
 
 console.log('\nПроверка данных и логики «Что поесть?»');
 
-check('каталог: 9 категорий и не меньше 120 продуктов', () => {
+check('каталог: 11 категорий и не меньше 120 продуктов', () => {
   assert.deepEqual(
     CATEGORIES.map((category) => category.id),
-    ['veg', 'fruit', 'protein', 'dairy', 'grains', 'bakery', 'canned', 'grocery', 'drinks'],
+    [
+      'veg',
+      'fruit',
+      'protein',
+      'dairy',
+      'grains',
+      'bakery',
+      'canned',
+      'sauces',
+      'sweets',
+      'drinks',
+      'frozen',
+    ],
   );
   assert.ok(INGREDIENTS.length >= 120, `продуктов: ${INGREDIENTS.length}`);
   assert.equal(
@@ -215,6 +241,94 @@ check('каталог: расширенный каталог, куриные ч�
   }
 });
 
+check('каталог v3.4: 11 категорий, скрытые базовые дубли и семейства', () => {
+  const hiddenIds = Object.keys(HIDDEN_BASE_PRODUCTS).sort();
+  const actualHidden = INGREDIENTS.filter((ingredient) =>
+    isHiddenBaseProduct(ingredient.id),
+  )
+    .map((ingredient) => ingredient.id)
+    .sort();
+
+  assert.deepEqual(actualHidden, hiddenIds, 'скрытые id должны совпадать со списком');
+  assert.equal(hiddenIds.length, 69);
+  assert.equal(INGREDIENTS.length, 896);
+  assert.equal(SELECTABLE_INGREDIENTS.length, 822);
+  assert.equal(getIngredientCatalog().length, 827);
+
+  for (const id of hiddenIds) {
+    const hidden = INGREDIENT_BY_ID[id];
+    assert.ok(hidden, `${id}: скрытый базовый продукт потерян`);
+    assert.ok(isHiddenBaseProduct(id), `${id}: должен считаться скрытым`);
+
+    const families = hiddenBaseFamilies(id);
+    assert.ok(families.length >= 1, `${id}: не заданы семейства замены`);
+    for (const family of families) {
+      assert.ok(
+        SELECTABLE_INGREDIENTS.some(
+          (product) => product.variationGroup === family,
+        ),
+        `${id}: семейство ${family} не найдено среди выбираемых продуктов`,
+      );
+    }
+
+    const resolved = resolveHiddenProduct(id);
+    assert.ok(resolved, `${id}: не найден видимый вариант`);
+    assert.equal(isHiddenBaseProduct(resolved.id), false);
+    assert.ok(
+      families.includes(resolved.variationGroup),
+      `${id}: замена не из разрешённого семейства`,
+    );
+    assert.equal(resolveSelectedProductId(id), resolved.id);
+  }
+
+  assert.ok(
+    SELECTABLE_INGREDIENTS.every((product) => !isHiddenBaseProduct(product.id)),
+    'скрытые дубли не должны попадать в выбор',
+  );
+  assert.ok(
+    getIngredientCatalog().every((product) => !isHiddenBaseProduct(product.id)),
+    'скрытые дубли не должны попадать в каталог',
+  );
+  assert.equal(
+    resolveSelectedProductId('tomato').startsWith('x_'),
+    true,
+  );
+  assert.equal(resolveSelectedProductId('eggs'), 'eggs');
+  assert.equal(resolveSelectedProductId('unknown_product'), 'unknown_product');
+});
+
+check('подбор закрывает скрытые базовые продукты семействами, но не чужими', () => {
+  const tomato = resolveHiddenProduct('tomato');
+  assert.equal(tomato.variationGroup, 'veg_tomatoes');
+  assert.equal(
+    findCoveringProduct('tomato', new Set([tomato.id]), INGREDIENT_BY_ID)?.id,
+    tomato.id,
+  );
+  assert.equal(
+    findCoveringProduct('tomato', new Set(['eggs']), INGREDIENT_BY_ID),
+    null,
+  );
+
+  const chicken = resolveHiddenProduct('chicken_fillet');
+  assert.equal(chicken.variationGroup, 'protein_chicken_breast');
+  assert.equal(
+    findCoveringProduct('chicken_fillet', new Set([chicken.id]), INGREDIENT_BY_ID)?.id,
+    chicken.id,
+  );
+
+  const whiteFish = resolveHiddenProduct('fish_fillet');
+  assert.equal(whiteFish.variationGroup, 'protein_fish_white');
+  assert.equal(
+    findCoveringProduct('fish_fillet', new Set([whiteFish.id]), INGREDIENT_BY_ID)?.id,
+    whiteFish.id,
+  );
+  assert.equal(
+    findCoveringProduct('salmon', new Set([whiteFish.id]), INGREDIENT_BY_ID),
+    null,
+    'белая рыба не должна закрывать лосось',
+  );
+});
+
 check('шаблонные продукты сгруппированы по семействам вариантов', () => {
   const groups = new Map();
   const labels = new Set();
@@ -269,9 +383,36 @@ check('шаблонные продукты сгруппированы по се�
   }
 
   const multi = [...groups.values()].filter((group) => group.products.length > 1);
+  const single = [...groups.values()].filter(
+    (group) => group.products.length === 1,
+  );
   assert.ok(generated >= 750, `шаблонных продуктов: ${generated}`);
-  assert.ok(groups.size >= 100, `семейств продуктов: ${groups.size}`);
+  assert.ok(groups.size >= 130, `семейств продуктов: ${groups.size}`);
   assert.ok(multi.length >= 90, `семейств с вариантами: ${multi.length}`);
+  assert.ok(single.length >= 1, 'должны быть самостоятельные семейства из 1 продукта');
+  for (const group of groups.values()) {
+    for (const product of group.products) {
+      assert.equal(product.variationGroupTitle, group.title);
+    }
+  }
+});
+
+check('эмодзи продуктов и блюд подобраны осмысленно, без пустых заглушек', () => {
+  for (const ingredient of INGREDIENTS) {
+    assert.ok(ingredient.emoji, `${ingredient.id}: нет эмодзи`);
+    assert.notEqual(ingredient.emoji, '🍽️', `${ingredient.id}: заглушка вместо эмодзи`);
+  }
+  for (const recipe of RECIPES) {
+    assert.ok(recipe.emoji, `${recipe.id}: нет эмодзи`);
+    assert.notEqual(recipe.emoji, '🍽️', `${recipe.id}: заглушка вместо эмодзи`);
+  }
+
+  const uniqueEmoji = new Set(INGREDIENTS.map((ingredient) => ingredient.emoji));
+  assert.ok(uniqueEmoji.size >= 60, `уникальных эмодзи: ${uniqueEmoji.size}`);
+  assert.equal(productEmoji({ name: 'Молоко 3,2%', category: 'dairy' }), '🥛');
+  assert.equal(productEmoji({ name: 'Зззз', category: 'sweets' }), '🍬');
+  assert.equal(recipeEmoji({ title: 'Зззз', category: 'dessert' }), '🍨');
+  assert.equal(recipeEmoji({ title: 'Овсяная каша', category: 'breakfast' }), '🥣');
 });
 
 check('каталог: КБЖУ, описание и хранение у всех продуктов', () => {
@@ -382,15 +523,32 @@ check('рецепты: 350+ блюд, продукты, приборы и шаг
   assert.ok(NO_EQUIPMENT_RECIPES.length >= 6, 'должны быть блюда без приборов');
 });
 
-check('шаблонные рецепты сгруппированы по вариациям блюда', () => {
+check('рецепты сгруппированы по вариациям блюда, названия уникальны', () => {
   const groups = new Map();
   const labels = new Set();
+  let grouped = 0;
 
   for (const recipe of RECIPES) {
-    if (!recipe.id.startsWith('x_')) continue;
+    if (recipe.id.startsWith('x_')) {
+      assert.ok(
+        recipe.variationGroup,
+        `${recipe.id}: шаблонный рецепт должен быть в группе`,
+      );
+    }
+    assert.ok(
+      !/обычн/i.test(recipe.title),
+      `${recipe.id}: в названии осталось «обычный»`,
+    );
+    assert.ok(
+      !/обычн/i.test(recipe.variationLabel ?? ''),
+      `${recipe.id}: в подписи осталось «обычный»`,
+    );
+
+    if (!recipe.variationGroup) continue;
+    grouped += 1;
 
     assert.match(
-      recipe.variationGroup ?? '',
+      recipe.variationGroup,
       /^[a-z0-9_]+$/,
       `${recipe.id}: некорректная группа вариаций`,
     );
@@ -422,13 +580,84 @@ check('шаблонные рецепты сгруппированы по вар�
     group.recipes.push(recipe);
   }
 
-  assert.ok(groups.size >= 20, `групп вариаций: ${groups.size}`);
+  assert.ok(grouped >= 300, `рецептов в группах: ${grouped}`);
+  assert.ok(groups.size >= 30, `групп вариаций: ${groups.size}`);
   for (const [groupId, group] of groups) {
     assert.ok(
       group.recipes.length >= 2,
       `${groupId}: в группе должно быть минимум 2 вариации`,
     );
   }
+  const groupTitles = [...groups.values()].map((group) => group.title);
+  assert.equal(
+    new Set(groupTitles).size,
+    groupTitles.length,
+    'названия групп должны быть уникальными',
+  );
+});
+
+check('источники рецептов честные: приложение, шаблон, импорт, свой', () => {
+  const appRecipes = RECIPES.filter((recipe) => recipe.sourceType === 'app');
+  const templateRecipes = RECIPES.filter(
+    (recipe) => recipe.sourceType === 'template',
+  );
+  assert.equal(appRecipes.length, 35);
+  assert.equal(templateRecipes.length, 324);
+  assert.equal(RECIPES.length, 359);
+
+  for (const recipe of appRecipes) {
+    const info = recipeSourceInfo(recipe);
+    assert.equal(info.type, 'app', `${recipe.id}: тип источника`);
+    assert.equal(info.badge, 'Авторский', `${recipe.id}: бейдж`);
+    assert.equal(info.site, '', `${recipe.id}: авторский рецепт без сайта`);
+    assert.equal(info.url, '', `${recipe.id}: авторский рецепт без ссылки`);
+    assert.match(info.label, /приложения/);
+  }
+  for (const recipe of templateRecipes) {
+    assert.ok(recipe.id.startsWith('x_'), `${recipe.id}: шаблон должен быть x_`);
+    const info = recipeSourceInfo(recipe);
+    assert.equal(info.type, 'template', `${recipe.id}: тип источника`);
+    assert.equal(info.badge, 'Шаблон', `${recipe.id}: бейдж`);
+    assert.equal(info.site, '', `${recipe.id}: шаблон без сайта`);
+    assert.equal(info.url, '', `${recipe.id}: шаблон без ссылки`);
+    assert.match(info.label, /Шаблон приложения/);
+  }
+
+  const imported = recipeSourceInfo({
+    sourceType: 'imported',
+    sourceUrl: 'https://example.com/recipes/soup',
+    sourceName: 'example.com',
+    author: 'Маша',
+  });
+  assert.equal(imported.type, 'imported');
+  assert.equal(imported.badge, 'example.com');
+  assert.equal(imported.site, 'example.com');
+  assert.equal(imported.author, 'Маша');
+  assert.equal(imported.url, 'https://example.com/recipes/soup');
+  assert.equal(imported.label, 'Рецепт с сайта example.com');
+
+  const unsafeImported = recipeSourceInfo({
+    sourceType: 'imported',
+    sourceUrl: 'javascript:alert(1)',
+  });
+  assert.equal(unsafeImported.url, '');
+  assert.equal(unsafeImported.label, 'Импортированный рецепт');
+  assert.equal(unsafeImported.badge, 'Импорт');
+
+  assert.equal(
+    inferRecipeSourceType({ id: 'custom_recipe_x', custom: true }),
+    'custom',
+  );
+  assert.equal(
+    inferRecipeSourceType({
+      id: 'custom_recipe_x',
+      custom: true,
+      sourceUrl: 'https://example.com/r',
+    }),
+    'imported',
+  );
+  assert.equal(inferRecipeSourceType({ id: 'x_test' }), 'template');
+  assert.equal(inferRecipeSourceType({ id: 'base_test' }), 'app');
 });
 
 check('обычный чайник работает только при выбранной и работающей плите', () => {
@@ -495,20 +724,31 @@ check('нет воды и нет бутылок → скрыты блюда с �
   );
 
   assert.equal(result.hidden.water, WATER_RECIPES.length);
-  assert.equal(result.ready.length, RECIPES.length - WATER_RECIPES.length);
   assert.equal(result.waterSource, 'none');
+  assert.equal(
+    result.ready.length + result.almost.length,
+    RECIPES.length - WATER_RECIPES.length,
+  );
   assert.ok(
     result.ready.every(
       (item) => !item.recipe.needsWater && !item.recipe.requires?.water,
     ),
   );
+  for (const item of result.almost) {
+    assert.ok(
+      item.missing.every((ingredient) =>
+        Boolean(INGREDIENT_BY_ID[ingredient.id]?.waterSource),
+      ),
+      `${item.recipe.id}: без воды может не хватать только воды-продукта`,
+    );
+  }
 });
 
 check('нет воды, но есть запас → все блюда доступны', () => {
   const result = matchRecipes(
     makeState({
       utilities: { water: false, waterStock: true },
-      products: NO_WATER_PRODUCTS,
+      products: ALL_PRODUCTS,
     }),
   );
 
@@ -597,11 +837,13 @@ check('нет яиц → блюда с яйцами попадают в «не �
   assert.ok(result.almost.every((item) => item.missing.length === 1));
 });
 
-check('нет яиц и молока → часть блюд требует сразу два продукта', () => {
+check('нет яиц и всех вариантов молока → часть блюд требует два продукта', () => {
   const result = matchRecipes(
     makeState({
       products: ALL_PRODUCTS.filter(
-        (id) => id !== 'eggs' && id !== 'milk',
+        (id) =>
+          id !== 'eggs' &&
+          INGREDIENT_BY_ID[id]?.variationGroup !== 'dairy_milk',
       ),
     }),
   );
@@ -687,7 +929,7 @@ const customProduct = {
   id: 'custom_product_coconut',
   name: 'Кокосовая стружка',
   emoji: '🥥',
-  category: 'grocery',
+  category: 'sweets',
   aliases: ['кокос'],
   tags: ['десерт'],
   stock: false,
@@ -720,6 +962,13 @@ check('свой продукт находится поиском и участв
   assert.ok(matchesQuery(customProduct, 'кокос'));
   assert.ok(matchesQuery(customProduct, 'стружка'));
   assert.equal(matchScore(customProduct, 'кокосовая'), 3);
+
+  const catalog = getIngredientCatalog([customProduct]);
+  assert.ok(catalog.some((item) => item.id === customProduct.id));
+  assert.ok(
+    catalog.every((item) => !isHiddenBaseProduct(item.id)),
+    'скрытые базовые дубли не должны попадать в каталог с своими продуктами',
+  );
 
   const result = matchRecipes(
     makeState({
@@ -815,8 +1064,17 @@ check('импорт: строка ингредиента и поиск прод�
   assert.equal(spoons.name, 'сахара');
 
   assert.equal(parseIngredientLine('соль по вкусу').amount, 'по вкусу');
-  assert.equal(matchImportedIngredient('куриная грудка')?.id, 'chicken_fillet');
-  assert.equal(matchImportedIngredient('помидоры')?.id, 'tomato');
+
+  const chicken = matchImportedIngredient('куриная грудка');
+  assert.ok(chicken);
+  assert.equal(isHiddenBaseProduct(chicken.id), false);
+  assert.equal(chicken.variationGroup, 'protein_chicken_breast');
+
+  const tomato = matchImportedIngredient('помидоры');
+  assert.ok(tomato);
+  assert.equal(isHiddenBaseProduct(tomato.id), false);
+  assert.equal(tomato.variationGroup, 'veg_tomatoes');
+
   assert.equal(matchImportedIngredient('несуществующий продукт'), null);
 });
 
@@ -838,7 +1096,11 @@ check('импорт: простой текст с ингредиентами и 
   assert.equal(draft.servings, 2);
   assert.equal(draft.time, 30);
   assert.equal(draft.steps.length, 2);
-  assert.ok(draft.ingredients.some((item) => item.id === 'flour'));
+  assert.equal(draft.sourceType, 'imported');
+  const flour = draft.ingredients.find((item) => /мук/.test(item.rawName));
+  assert.ok(flour?.id, 'мука должна найтись среди видимых продуктов');
+  assert.equal(isHiddenBaseProduct(flour.id), false);
+  assert.equal(INGREDIENT_BY_ID[flour.id].variationGroup, 'grains_flour');
   assert.ok(draft.ingredients.some((item) => item.id === 'eggs'));
   assert.equal(draft.unmatched.length, 1);
   assert.match(draft.unmatched[0].rawName, /несуществующ/);
@@ -868,7 +1130,12 @@ check('импорт: JSON-LD из HTML', () => {
   assert.equal(draft.servings, 2);
   assert.equal(draft.steps.length, 2);
   assert.equal(draft.sourceUrl, 'https://example.com/recipe');
+  assert.equal(draft.sourceName, 'example.com');
+  assert.equal(draft.sourceType, 'imported');
   assert.equal(draft.ingredients.length, 3);
+  const source = recipeSourceInfo(draft);
+  assert.equal(source.site, 'example.com');
+  assert.equal(source.url, 'https://example.com/recipe');
 
   assert.throws(
     () => parseRecipeFromHtml('<html><body>без разметки</body></html>'),
@@ -926,11 +1193,88 @@ check('sanitizeState отбрасывает мусор и сохраняет к�
   assert.deepEqual(state.products, [customProduct.id, 'eggs']);
   assert.equal(state.customProducts.length, 1);
   assert.equal(state.customProducts[0].name, customProduct.name);
+  assert.equal(state.customProducts[0].category, 'sweets');
   assert.equal(state.customRecipes.length, 1);
   assert.equal(state.customRecipes[0].title, customRecipe.title);
+  assert.equal(state.customRecipes[0].sourceType, 'custom');
   assert.equal(state.utilities.waterStock, true);
   assert.equal(state.utilities.gas, true, 'небулево значение должно замениться дефолтом');
   assert.equal(state.utilities.water, false);
+});
+
+check('скрытые старые выборы мигрируют в видимые варианты', () => {
+  const tomato = resolveHiddenProduct('tomato');
+  const milk = resolveHiddenProduct('milk');
+  const state = sanitizeState({
+    utilities: { water: true, gas: true, ignition: true, electricity: true },
+    appliances: ['microwave'],
+    products: ['tomato', 'milk', 'tomato', tomato.id, 'eggs', 'unknown_product'],
+    customProducts: [],
+    customRecipes: [],
+  });
+
+  assert.deepEqual(state.products, [tomato.id, milk.id, 'eggs']);
+  assert.ok(state.products.every((id) => !isHiddenBaseProduct(id)));
+
+  const selectable = getSelectableIngredients([customProduct]);
+  assert.ok(selectable.some((item) => item.id === customProduct.id));
+  assert.equal(getSelectableIngredients().length, SELECTABLE_INGREDIENTS.length);
+  assert.ok(
+    selectable.every(
+      (item) => !item.pantry && !isHiddenBaseProduct(item.id),
+    ),
+    'выбор не должен содержать кладовку и скрытые дубли',
+  );
+});
+
+check('источник сохраняется у импортированных и не выдумывается у своих', () => {
+  const legacyImported = {
+    ...customRecipe,
+    id: 'custom_recipe_legacy_import',
+    sourceUrl: 'https://example.com/recipe',
+    sourceName: 'example.com',
+    author: 'Маша',
+  };
+  const legacyCustom = {
+    ...customRecipe,
+    id: 'custom_recipe_legacy_custom',
+    sourceUrl: 'https://example.com/recipe',
+    sourceName: 'example.com',
+    author: 'Маша',
+    sourceType: 'custom',
+  };
+  const state = sanitizeState({
+    customProducts: [customProduct],
+    customRecipes: [legacyImported, legacyCustom],
+  });
+
+  const imported = state.customRecipes.find(
+    (recipe) => recipe.id === 'custom_recipe_legacy_import',
+  );
+  assert.equal(imported.sourceType, 'imported');
+  assert.equal(imported.sourceUrl, 'https://example.com/recipe');
+  assert.equal(imported.sourceName, 'example.com');
+  assert.equal(imported.author, 'Маша');
+
+  const custom = state.customRecipes.find(
+    (recipe) => recipe.id === 'custom_recipe_legacy_custom',
+  );
+  assert.equal(custom.sourceType, 'custom');
+  assert.equal(custom.sourceUrl, undefined);
+  assert.equal(custom.sourceName, undefined);
+  assert.equal(custom.author, undefined);
+
+  const sharedCustom = buildRecipeShare(legacyCustom);
+  assert.equal(sharedCustom.recipe.sourceType, 'custom');
+  assert.equal(sharedCustom.recipe.sourceUrl, 'https://example.com/recipe');
+  const importedShared = importRecipeShare(sharedCustom, {
+    customProducts: [],
+    customRecipes: [],
+  });
+  assert.equal(importedShared.recipe.sourceType, 'custom');
+  assert.equal(importedShared.recipe.sourceUrl, undefined);
+  assert.equal(importedShared.recipe.sourceName, undefined);
+  assert.equal(importedShared.recipe.author, undefined);
 });
 
 check('localStorage v3, миграция из v2 и v1, настройки прокси', () => {
@@ -985,7 +1329,7 @@ check('localStorage v3, миграция из v2 и v1, настройки пр�
     );
     const migratedV2 = loadState();
     assert.deepEqual(migratedV2.appliances, ['stove_electric']);
-    assert.deepEqual(migratedV2.products, ['tomato']);
+    assert.deepEqual(migratedV2.products, [resolveHiddenProduct('tomato').id]);
     assert.equal(
       migratedV2.settings.proxyUrl,
       'https://proxy.example/?url={url}',
@@ -1019,6 +1363,17 @@ check('экспорт и импорт JSON сохраняют свои прод�
 
   const raw = parseBackup(JSON.stringify(state));
   assert.equal(raw.customProducts.length, 1);
+
+  const legacy = parseBackup(
+    JSON.stringify({
+      ...state,
+      products: ['tomato', customProduct.id],
+    }),
+  );
+  assert.deepEqual(legacy.products, [
+    resolveHiddenProduct('tomato').id,
+    customProduct.id,
+  ]);
 
   assert.throws(() => parseBackup('не json'), /JSON/);
   assert.throws(
@@ -1077,13 +1432,13 @@ check('все PWA-файлы и иконки на месте', () => {
 
 check('service worker кэширует все ES-модули приложения', () => {
   const sw = read('sw.js');
-  assert.match(sw, /const CACHE_NAME = 'what-to-eat-v8'/);
+  assert.match(sw, /const CACHE_NAME = 'what-to-eat-v9'/);
   assert.match(sw, /const IMAGE_CACHE = 'what-to-eat-images-v1'/);
   assert.match(sw, /Promise\.allSettled/);
   assert.match(sw, /request\.destination === 'image'/);
 
   const pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.version, '3.3.0');
+  assert.equal(pkg.version, '3.4.0');
 
   const modules = [];
   const walk = (directory) => {
@@ -1199,11 +1554,17 @@ check('импорт защищён лимитами, URL и очисткой т�
 });
 
 check('выбранные продукты выгружаются списком текстом', () => {
+  const tomato = resolveHiddenProduct('tomato');
   const text = formatSelectedProducts(
     ['tomato', customProduct.id, 'unknown_product', 'tomato', 'eggs'],
     [customProduct],
   );
-  assert.equal(text, 'Помидор\nКокосовая стружка\nЯйца');
+  assert.equal(text, `${tomato.name}\nКокосовая стружка\nЯйца`);
+  assert.equal(
+    formatSelectedProducts(['tomato', tomato.id, 'tomato'], []),
+    tomato.name,
+    'скрытый id и его замена не должны дублироваться',
+  );
   assert.equal(formatSelectedProducts([], [customProduct]), '');
   assert.equal(formatSelectedProducts(['unknown_product'], []), '');
 });
@@ -1216,9 +1577,39 @@ check('парсер продуктов понимает три примера и
   }
 
   const withKbju = parseProductListText(PRODUCT_EXAMPLES[1].text);
-  const cheese = withKbju.items.find((item) => item.name === 'Сыр');
-  assert.equal(cheese.matchedId, 'cheese');
+  const cheese = withKbju.items.find((item) => item.rawName === 'Сыр');
+  assert.ok(cheese.matchedId);
+  assert.equal(isHiddenBaseProduct(cheese.matchedId), false);
+  assert.equal(
+    INGREDIENT_BY_ID[cheese.matchedId].variationGroup,
+    'dairy_cheese_hard',
+  );
   assert.equal(cheese.nutrition.kcal, 364);
+
+  for (const example of PRODUCT_EXAMPLES) {
+    const result = parseProductListText(example.text);
+    for (const item of result.items) {
+      assert.ok(item.matchedId, `${example.title}: не найден ${item.name}`);
+      assert.equal(
+        isHiddenBaseProduct(item.matchedId),
+        false,
+        `${example.title}: выбран скрытый дубль ${item.matchedId}`,
+      );
+    }
+  }
+
+  const cheeseLine = parseProductLine('Сыр 100 г');
+  assert.ok(cheeseLine.matchedId);
+  assert.equal(isHiddenBaseProduct(cheeseLine.matchedId), false);
+  assert.equal(
+    INGREDIENT_BY_ID[cheeseLine.matchedId].variationGroup,
+    'dairy_cheese_hard',
+  );
+
+  assert.equal(guessProductCategory('Соус песто'), 'sauces');
+  assert.equal(guessProductCategory('Конфеты'), 'sweets');
+  assert.equal(guessProductCategory('Мороженое'), 'frozen');
+  assert.equal(guessProductCategory('Молоко 2,5%'), 'dairy');
 
   const product = parseProductFromHtml(
     '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Творог 5%","nutrition":{"@type":"NutritionInformation","calories":"120 kcal","proteinContent":"17 g","fatContent":"5 g","carbohydrateContent":"2 g","servingSize":"100 g"}}</script>',
@@ -1261,7 +1652,11 @@ check('обмен рецептом работает через ссылку и �
     difficulty: 'easy',
     description: 'Простое блюдо.',
     equipment: [],
-    ingredients: [{ id: 'eggs', amount: '2 шт.' }],
+    ingredients: [
+      { id: 'eggs', amount: '2 шт.' },
+      { id: 'tomato', amount: '1 шт.' },
+      { id: 'chicken_fillet', amount: '100 г' },
+    ],
     steps: ['Смешайте.'],
     tips: '',
     tags: [],
@@ -1269,6 +1664,16 @@ check('обмен рецептом работает через ссылку и �
   };
   const payload = buildRecipeShare(recipe);
   assert.equal(payload.format, 'what-to-eat-recipe');
+  assert.equal(payload.recipe.sourceType, 'custom');
+  assert.equal(
+    payload.recipe.ingredients.find((item) => item.id === 'tomato').name,
+    'Помидор',
+    'скрытый продукт должен получить честное имя из справочника',
+  );
+  assert.equal(
+    payload.recipe.ingredients.find((item) => item.id === 'tomato').category,
+    'veg',
+  );
   const parsed = parseRecipeShare(JSON.stringify(payload));
   assert.equal(parsed.recipe.title, 'Тестовое блюдо');
 
@@ -1276,11 +1681,59 @@ check('обмен рецептом работает через ссылку и �
   assert.match(link, /#recipe=/);
   const decoded = await decodeRecipeLink(link);
   assert.equal(decoded.recipe.title, 'Тестовое блюдо');
+  assert.equal(decoded.recipe.sourceType, 'custom');
 
   const state = { customProducts: [], customRecipes: [] };
   const imported = importRecipeShare(decoded, state);
   assert.equal(imported.recipe.title, 'Тестовое блюдо');
+  assert.equal(imported.recipe.sourceType, 'custom');
   assert.ok(imported.recipe.ingredients.some((item) => item.id === 'eggs'));
+
+  for (const [id, family] of [
+    ['tomato', 'veg_tomatoes'],
+    ['chicken_fillet', 'protein_chicken_breast'],
+  ]) {
+    const item = imported.recipe.ingredients.find(
+      (ingredient) =>
+        INGREDIENT_BY_ID[ingredient.id]?.variationGroup === family,
+    );
+    assert.ok(item, `${id}: при импорте должен выбраться видимый вариант`);
+    assert.equal(isHiddenBaseProduct(item.id), false);
+  }
+
+  const importedRecipe = {
+    ...recipe,
+    id: 'share_imported_test',
+    sourceType: 'imported',
+    sourceUrl: 'https://example.com/recipes/test',
+    sourceName: 'example.com',
+    author: 'Маша',
+  };
+  const importedPayload = buildRecipeShare(importedRecipe);
+  assert.equal(importedPayload.recipe.sourceType, 'imported');
+  assert.equal(
+    importedPayload.recipe.sourceUrl,
+    'https://example.com/recipes/test',
+  );
+  const received = importRecipeShare(importedPayload, state);
+  assert.equal(received.recipe.sourceType, 'imported');
+  assert.equal(received.recipe.sourceUrl, 'https://example.com/recipes/test');
+  assert.equal(received.recipe.sourceName, 'example.com');
+  assert.equal(received.recipe.author, 'Маша');
+  assert.equal(recipeSourceInfo(received.recipe).badge, 'example.com');
+
+  const templatePayload = buildRecipeShare({
+    ...recipe,
+    id: 'x_share_template',
+    sourceType: 'template',
+    sourceUrl: 'https://example.com/ignored',
+  });
+  assert.equal(templatePayload.recipe.sourceType, 'template');
+  assert.equal(templatePayload.recipe.sourceUrl, undefined);
+  assert.equal(
+    importRecipeShare(templatePayload, state).recipe.sourceType,
+    'template',
+  );
 
   assert.throws(
     () => parseRecipeShare('{"format":"other"}'),

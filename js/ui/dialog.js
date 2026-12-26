@@ -4,7 +4,7 @@ import {
   nutritionPerPortion,
   nutritionSourceLabel,
 } from '../core/nutrition.js';
-import { safeHttpUrl } from '../core/import-guard.js';
+import { recipeSourceInfo } from '../core/recipe-source.js';
 import { $, escapeHtml, formatTime, imageMarkup, servingsLabel } from './dom.js';
 import { icon } from './icons.js';
 
@@ -113,19 +113,24 @@ function dialogMarkup(analysis) {
       <p class="dialog-storage">${icon('box')} <span>${escapeHtml(recipe.storage || 'Храните готовое блюдо в холодильнике не дольше 2 суток.')}</span></p>
     </section>`;
 
-  const sourceUrl = safeHttpUrl(recipe.sourceUrl, { maxLength: 1000 });
-  const sourceBlock = sourceUrl
-    ? `<p class="dialog-source">
-         ${icon('info')}
-         <span>
-           Источник:
-           <a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer nofollow" referrerpolicy="no-referrer">
-             ${escapeHtml(recipe.sourceName || recipe.author || 'страница рецепта')}
-           </a>
-           ${recipe.author && recipe.sourceName ? ` · автор: ${escapeHtml(recipe.author)}` : ''}
-         </span>
-       </p>`
+  const source = recipeSourceInfo(recipe);
+  const sourceLink = source.url
+    ? ` · <a href="${escapeHtml(source.url)}" target="_blank" rel="noopener noreferrer nofollow" referrerpolicy="no-referrer">
+         ${escapeHtml(source.site || 'страница рецепта')}
+       </a>`
     : '';
+  const sourceAuthor = source.author
+    ? ` · автор: ${escapeHtml(source.author)}`
+    : '';
+  const sourceBlock = `<section class="dialog-block dialog-source-block">
+      <h3>Источник</h3>
+      <p class="dialog-source">
+        ${icon('info')}
+        <span>
+          <strong>${escapeHtml(source.badge)}</strong> — ${escapeHtml(source.label)}${sourceAuthor}${sourceLink}
+        </span>
+      </p>
+    </section>`;
 
   const missingBanner = missing.length
     ? `<div class="dialog-missing">

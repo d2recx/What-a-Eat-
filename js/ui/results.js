@@ -1,5 +1,6 @@
 import { CATEGORY_META } from '../data/recipes.js';
 import { nutritionSummary } from '../core/nutrition.js';
+import { recipeSourceInfo } from '../core/recipe-source.js';
 import {
   $,
   applianceCount,
@@ -282,6 +283,7 @@ function recipeCardContent(analysis, variant) {
     : 'Без приборов';
   const isCustom = Boolean(recipe.custom);
   const nutrition = nutritionSummary(recipe);
+  const source = recipeSourceInfo(recipe);
 
   const status =
     variant === 'ready'
@@ -314,7 +316,10 @@ function recipeCardContent(analysis, variant) {
       </span>
       <span class="recipe-time">${icon('clock')} ${formatTime(recipe.time)}</span>
     </span>
-    <span class="recipe-category">${meta.label}${isCustom ? ' · своё блюдо' : ''}</span>
+    <span class="recipe-category-row">
+      <span class="recipe-category">${meta.label}${isCustom ? ' · своё блюдо' : ''}</span>
+      <span class="recipe-source-badge">${escapeHtml(source.badge)}</span>
+    </span>
     <span class="recipe-title">${escapeHtml(recipe.title)}</span>
     <span class="recipe-description">${escapeHtml(recipe.description)}</span>
     <span class="recipe-meta">

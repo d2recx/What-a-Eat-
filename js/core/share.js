@@ -9,9 +9,17 @@
  * если браузер поддерживает CompressionStream. Сервер не участвует.
  */
 
-import { CATEGORY_BY_ID, buildIngredientMap, getIngredientCatalog } from '../data/ingredients.js';
+import {
+  CATEGORY_BY_ID,
+  INGREDIENT_BY_ID,
+  buildIngredientMap,
+  getIngredientCatalog,
+  hiddenBaseFamilies,
+  isHiddenBaseProduct,
+} from '../data/ingredients.js';
 import { CATEGORY_META } from '../data/recipes.js';
 import { makeId } from './ids.js';
+import { normalize } from './search.js';
 import {
   LIMITS,
   assertLength,
@@ -23,6 +31,10 @@ import {
 } from './import-guard.js';
 import { matchImportedIngredient } from './recipe-import.js';
 import { sanitizeState } from './storage.js';
+import {
+  inferRecipeSourceType,
+  normalizeRecipeSourceType,
+} from './recipe-source.js';
 
 export const SHARE_FORMAT = 'what-to-eat-recipe';
 export const SHARE_VERSION = 1;
@@ -106,7 +118,9 @@ export function buildRecipeShare(recipe, catalog = getIngredientCatalog()) {
   const ingredients = (recipe?.ingredients ?? [])
     .slice(0, LIMITS.ingredients)
     .map((ingredient) => {
-      const product = byId.get(ingredient.id);
+      // Скрытые базовые продукты не показываются в каталоге, но нужны
+      // для честного имени и категории в поделённом рецепте.
+      const product = byId.get(ingredient.id) ?? INGREDIENT_BY_ID[ingredient.id];
       const name = cleanText(product?.name ?? ingredient.id, LIMITS.name);
       if (!name) return null;
 
@@ -116,7 +130,7 @@ export function buildRecipeShare(recipe, catalog = getIngredientCatalog()) {
         emoji: cleanText(product?.emoji, 12),
         category: PRODUCT_CATEGORIES.has(product?.category)
           ? product.category
-          : 'grocery',
+          : 'sweets',
         amount: cleanText(ingredient.amount, LIMITS.amount) || 'по вкусу',
         optional: Boolean(ingredient.optional),
         ...(ingredient.pantry || product?.pantry ? { pantry: true } : {}),
@@ -179,9 +193,16 @@ export function buildRecipeShare(recipe, catalog = getIngredientCatalog()) {
         : '',
       nutritionNote: cleanText(recipe?.nutritionNote, LIMITS.note),
       image: safeHttpUrl(recipe?.image, { image: true }),
-      sourceUrl: safeHttpUrl(recipe?.sourceUrl),
-      sourceName: cleanText(recipe?.sourceName, 120),
-      author: cleanText(recipe?.author, LIMITS.author),
+      sourceType:
+        normalizeRecipeSourceType(recipe?.sourceType) ||
+        inferRecipeSourceType(recipe ?? {}),
+      ...(['imported', 'custom'].includes(inferRecipeSourceType(recipe ?? {}))
+        ? {
+            sourceUrl: safeHttpUrl(recipe?.sourceUrl),
+            sourceName: cleanText(recipe?.sourceName, 120),
+            author: cleanText(recipe?.author, LIMITS.author),
+          }
+        : {}),
       cuisine: cleanText(recipe?.cuisine, LIMITS.cuisine),
       tags: [...new Set((recipe?.tags ?? []).map((tag) => cleanText(tag, 40)))]
         .filter(Boolean)
@@ -302,7 +323,7 @@ export function importRecipeShare(payload, state) {
     ? state.customProducts
     : [];
   const catalog = buildIngredientMap(existingProducts);
-  const list = Object.values(catalog);
+  const list = getIngredientCatalog(existingProducts);
   const newProducts = [];
   const used = new Set();
   const ingredients = [];
@@ -316,10 +337,26 @@ export function importRecipeShare(payload, state) {
     const rawName = cleanText(item.name ?? item.rawName ?? '', LIMITS.name);
     if (!rawName) continue;
 
-    const byId = catalog[cleanText(item.id, 80)];
+    const rawById = catalog[cleanText(item.id, 80)];
+    let byId = rawById ?? null;
+    if (byId && isHiddenBaseProduct(byId.id)) {
+      const families = hiddenBaseFamilies(byId.id);
+      byId =
+        list.find(
+          (entry) =>
+            entry.variationGroup && families.includes(entry.variationGroup),
+        ) ??
+        list.find((entry) => families.includes(entry.id)) ??
+        null;
+    }
     const matched =
       matchImportedIngredient(rawName, list) ??
-      (byId && byId.name.toLowerCase() === rawName.toLowerCase() ? byId : null);
+      (byId &&
+      (normalize(byId.name) === normalize(rawName) ||
+        normalize(rawById?.name) === normalize(rawName) ||
+        isHiddenBaseProduct(rawById?.id))
+        ? byId
+        : null);
     let product = matched ?? null;
 
     if (!product) {
@@ -332,7 +369,7 @@ export function importRecipeShare(payload, state) {
       } else {
         const category = PRODUCT_CATEGORIES.has(item.category)
           ? item.category
-          : 'grocery';
+          : 'sweets';
         product = {
           id: makeId('custom_product'),
           name: rawName,
@@ -374,8 +411,20 @@ export function importRecipeShare(payload, state) {
     throw new Error('В рецепте нет ни одного продукта, кроме соли и специй.');
   }
 
+  const sharedSourceType = normalizeRecipeSourceType(recipe.sourceType);
+  const sourceType =
+    sharedSourceType === 'app' ||
+    sharedSourceType === 'template' ||
+    sharedSourceType === 'imported' ||
+    sharedSourceType === 'custom'
+      ? sharedSourceType
+      : 'imported';
+  const importedSourceUrl =
+    sourceType === 'imported' ? safeHttpUrl(recipe.sourceUrl) : '';
+
   const draft = {
     id: makeId('custom_recipe'),
+    sourceType,
     title,
     emoji: cleanText(recipe.emoji, 12) || '🍽️',
     category: RECIPE_CATEGORIES.has(recipe.category)
@@ -419,13 +468,11 @@ export function importRecipeShare(payload, state) {
     ...(safeHttpUrl(recipe.image, { image: true })
       ? { image: safeHttpUrl(recipe.image, { image: true }) }
       : {}),
-    ...(safeHttpUrl(recipe.sourceUrl)
-      ? { sourceUrl: safeHttpUrl(recipe.sourceUrl) }
-      : {}),
-    ...(cleanText(recipe.sourceName, 120)
+    ...(importedSourceUrl ? { sourceUrl: importedSourceUrl } : {}),
+    ...(sourceType === 'imported' && cleanText(recipe.sourceName, 120)
       ? { sourceName: cleanText(recipe.sourceName, 120) }
       : {}),
-    ...(cleanText(recipe.author, LIMITS.author)
+    ...(sourceType === 'imported' && cleanText(recipe.author, LIMITS.author)
       ? { author: cleanText(recipe.author, LIMITS.author) }
       : {}),
     ...(cleanText(recipe.cuisine, LIMITS.cuisine)

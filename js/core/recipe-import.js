@@ -8,8 +8,11 @@
 
 import {
   CATEGORY_BY_ID,
+  INGREDIENT_BY_ID,
   buildIngredientMap,
   getIngredientCatalog,
+  hiddenBaseFamilies,
+  isHiddenBaseProduct,
 } from '../data/ingredients.js';
 import { normalize } from './search.js';
 import { estimateRecipeNutrition, nutritionPer100 } from './nutrition.js';
@@ -123,6 +126,27 @@ export function parseIngredientLine(line) {
  * Ищет продукт каталога по названию из импортированного рецепта.
  * Сначала точное совпадение, затем совпадение по словам.
  */
+function hiddenBaseReplacement(query, catalog) {
+  for (const product of Object.values(INGREDIENT_BY_ID)) {
+    if (!isHiddenBaseProduct(product.id)) continue;
+    const names = [product.name, ...(product.aliases ?? [])].map((name) =>
+      normalize(name),
+    );
+    if (!names.includes(query)) continue;
+
+    const families = hiddenBaseFamilies(product.id);
+    return (
+      catalog.find(
+        (entry) =>
+          entry.variationGroup && families.includes(entry.variationGroup),
+      ) ??
+      catalog.find((entry) => families.includes(entry.id)) ??
+      null
+    );
+  }
+  return null;
+}
+
 export function matchImportedIngredient(rawName, catalog = getIngredientCatalog()) {
   const query = normalize(cleanText(rawName, LIMITS.name));
   if (!query) return null;
@@ -133,6 +157,11 @@ export function matchImportedIngredient(rawName, catalog = getIngredientCatalog(
       (product.aliases ?? []).some((alias) => normalize(alias) === query),
   );
   if (exact) return exact;
+
+  // Старые базовые продукты вроде «Помидор» или «Куриная грудка» ищем
+  // среди видимых вариантов семейства, чтобы не выбирать скрытый дубль.
+  const hiddenReplacement = hiddenBaseReplacement(query, catalog);
+  if (hiddenReplacement) return hiddenReplacement;
 
   const queryTokens = query
     .split(' ')
@@ -453,6 +482,7 @@ function buildDraft(source, catalog) {
 
   return {
     title,
+    sourceType: 'imported',
     emoji: CATEGORY_EMOJI[category] ?? '🍽️',
     category,
     time: Math.min(720, Math.max(1, Number(source.time) || 30)),

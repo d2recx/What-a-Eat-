@@ -1,4 +1,4 @@
-const CACHE_NAME = 'what-to-eat-v8';
+const CACHE_NAME = 'what-to-eat-v9';
 const IMAGE_CACHE = 'what-to-eat-images-v1';
 const MAX_IMAGE_CACHE = 60;
 
@@ -19,13 +19,16 @@ const APP_SHELL = [
   './js/core/product-import.js',
   './js/core/product-list.js',
   './js/core/recipe-import.js',
+  './js/core/recipe-source.js',
   './js/core/search.js',
   './js/core/share.js',
   './js/core/storage.js',
   './js/data/appliances.js',
+  './js/data/emoji.js',
   './js/data/extra-products.js',
   './js/data/extra-recipes.js',
   './js/data/ingredients.js',
+  './js/data/product-aliases.js',
   './js/data/product-info.js',
   './js/data/recipe-info.js',
   './js/data/recipes.js',

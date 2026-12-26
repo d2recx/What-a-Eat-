@@ -24,12 +24,14 @@ export const CATEGORY_TONE = {
   grains: 'grains',
   bakery: 'bakery',
   canned: 'canned',
-  grocery: 'grocery',
+  sauces: 'sauces',
+  sweets: 'sweets',
   drinks: 'drinks',
+  frozen: 'frozen',
 };
 
 export function categoryTone(categoryId) {
-  return CATEGORY_TONE[categoryId] ?? 'grocery';
+  return CATEGORY_TONE[categoryId] ?? 'sweets';
 }
 
 function categoryBadgeLabel(categoryId) {
